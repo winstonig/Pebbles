@@ -1,9 +1,11 @@
 import { customMap } from './editor.js';
+import { prefs, bitFor, drawPebble, connect, account } from './extras.js';
 const $ = id => document.getElementById(id), g = $('c').getContext('2d');
 const ws = new WebSocket(location.origin.replace('http', 'ws'));
 const send = m => ws.readyState === 1 && ws.send(JSON.stringify(m));
 let me, state, bits = 0, muted = false, audio;
-const shown = new Map();
+const shown = new Map(), skins = new Map();
+ws.onopen = () => connect(send);
 for (const k of ['name', 'color']) {
   try { $(k).value = localStorage.getItem(k) || $(k).value; } catch {}
   $(k).onchange = () => { try { localStorage.setItem(k, $(k).value); } catch {} };
@@ -15,12 +17,15 @@ function beep(kind) {
   v.gain.setValueAtTime(.12, t); v.gain.exponentialRampToValueAtTime(.001, t + .2);
   o.connect(v).connect(audio.destination); o.start(); o.stop(t + .2);
 }
-const profile = () => { audio ||= new AudioContext(); $('error').textContent = ''; return { name: $('name').value, color: $('color').value, pass: $('pass').value }; };
-$('create').onclick = () => send({ t: 'create', open: $('open').checked, map: customMap(), max: +$('max').value, ...profile() });
+const profile = () => { audio ||= new AudioContext(); $('error').textContent = ''; return { name: $('name').value, color: $('color').value, pass: $('pass').value, skin: prefs.skin }; };
+$('create').onclick = () => send({ t: 'create', open: $('open').checked, map: customMap(), max: +$('max').value, title: $('title').value, ...profile() });
 const join = code => send({ t: 'join', code, ...profile() });
 $('join').onclick = () => join($('code').value);
 $('refresh').onclick = () => send({ t: 'list' });
 $('start').onclick = () => send({ t: 'start' });
+$('quick').onclick = () => send({ t: 'quick', ...profile() });
+$('invite').onclick = () => navigator.clipboard?.writeText(`${location.origin}/?room=${state.code}`).then(() => { $('invite').textContent = 'Link copied'; });
+$('code').value = new URLSearchParams(location.search).get('room') || '';
 $('bot').onclick = () => send({ t: 'bot' });
 for (const k of ['team', 'goal']) $(k).onchange = () => { send({ t: k, n: +$(k).value }); $(k).blur(); };
 $('say').onfocus = () => { bits = 0; send({ t: 'input', i: 0 }); };
@@ -34,7 +39,10 @@ $('leave').onclick = () => { send({ t: 'leave' }); state = null; bits = 0; shown
 ws.onclose = () => { show(false); $('error').textContent = 'Connection lost. Reload the page.'; };
 ws.onmessage = e => {
   const m = JSON.parse(e.data);
-  if (m.t === 'joined') { me = m.id; state = null; shown.clear(); show(true); $('log').replaceChildren(); $('team').value = 0; }
+  if (m.t === 'account') account(m);
+  if (m.t === 'skin') skins.set(m.id, m.skin || []);
+  if (m.t === 'kicked') { state = null; show(false); $('error').textContent = 'The host removed you from the room.'; }
+  if (m.t === 'joined') { skins.clear(); me = m.id; state = null; shown.clear(); show(true); $('log').replaceChildren(); $('team').value = 0; }
   if (m.t === 'chat') {
     $('log').append(Object.assign(document.createElement('div'), { textContent: m.from ? `${m.from}: ${m.text}` : m.text }));
     while ($('log').children.length > 50) $('log').firstChild.remove();
@@ -42,7 +50,7 @@ ws.onmessage = e => {
   }
   if (m.t === 'error') $('error').textContent = m.text;
   if (m.t === 'rooms') {
-    $('rooms').replaceChildren(...m.rooms.map(([code, n, max, locked]) => Object.assign(document.createElement('button'), { textContent: `Join ${code} (${n}/${max}${locked ? ', password' : ''})`, onclick: () => join(code) })));
+    $('rooms').replaceChildren(...m.rooms.map(([code, n, max, locked, title]) => Object.assign(document.createElement('button'), { textContent: `Join ${title} (${n}/${max}${locked ? ', password' : ''}), code ${code}`, onclick: () => join(code) })));
     if (!m.rooms.length) $('rooms').textContent = 'No public rooms yet. Create one.';
   }
   if (m.t === 'state' && !$('game').hidden) {
@@ -52,9 +60,8 @@ ws.onmessage = e => {
     if (document.activeElement !== $('goal')) $('goal').value = m.goal;
   }
 };
-const KEYS = { ArrowLeft: 1, KeyA: 1, ArrowRight: 2, KeyD: 2, ArrowUp: 4, KeyW: 4, Space: 8, KeyX: 8 };
 function key(e, down) {
-  const k = KEYS[e.code];
+  const k = bitFor(e.code);
   if ($('game').hidden || document.activeElement.matches('input,select')) return;
   if (down && e.code === 'Enter' && e.target === document.body) { e.preventDefault(); return $('say').focus(); }
   if (!k) return;
@@ -75,8 +82,8 @@ function draw() {
     if (!alive) return shown.delete(id);
     const s = shown.get(id) || { x, y };
     s.x += (x - s.x)*.45; s.y += (y - s.y)*.45; shown.set(id, s);
-    g.beginPath(); g.arc(s.x, s.y, 16, 0, 7); g.fill();
-    if (heavy) { g.strokeStyle = '#ffb000'; g.lineWidth = 5; g.stroke(); }
+    drawPebble(g, s.x, s.y, g.fillStyle, skins.get(id));
+    if (heavy) { g.beginPath(); g.arc(s.x, s.y, 16, 0, 7); g.strokeStyle = '#ffb000'; g.lineWidth = 5; g.stroke(); }
     g.fillStyle = '#f2f7f5';
     g.fillText(id === me ? `${name} (you)` : name, s.x, s.y - 26);
     g.fillRect(s.x - 16, s.y + 21, 32*grit, 3);

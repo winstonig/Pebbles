@@ -10,6 +10,18 @@ canvas{width:100%;background:#1f6f78;border-radius:10px}
 </style>
 <h1>Ledgefall</h1>
 <section id="menu">
+  <div id="account"><input id="user" maxlength="14" placeholder="Username"> <input id="pw" type="password" maxlength="64" placeholder="Password (8 or more)"> <button id="login">Log in</button> <button id="register">Create account</button></div>
+  <div id="who" hidden><span id="whoami"></span> <button id="logout">Log out</button></div>
+  <button id="quick">Quick play</button>
+  <details><summary>Skin editor</summary>
+    <select id="shape" aria-label="Shape"><option value="0">Dot</option><option value="1">Square</option><option value="2">Triangle</option></select>
+    <input id="paint" type="color" value="#2b2140" aria-label="Layer color"> <label>Size <input id="size" type="range" min="4" max="24" value="8"></label>
+    <p>Click the pebble to add up to 8 layers.</p>
+    <canvas id="skin" width="160" height="160" style="width:160px"></canvas><br>
+    <button id="unlayer">Undo layer</button> <button id="bare">Clear skin</button>
+  </details>
+  <details><summary>Controls</summary><button data-bit="1"></button> <button data-bit="2"></button> <button data-bit="4"></button> <button data-bit="8"></button> <button id="resetkeys">Reset controls</button></details>
+  <input id="title" maxlength="24" placeholder="Room name">
   <input id="name" maxlength="14" placeholder="Your name">
   <label>Pebble color <input id="color" type="color" value="#ff5d73"></label>
   <label><input id="open" type="checkbox" checked> List my room publicly</label>
@@ -28,8 +40,8 @@ canvas{width:100%;background:#1f6f78;border-radius:10px}
 </section>
 <section id="game" hidden>
   <canvas id="c" width="800" height="500"></canvas>
-  <div>Move with arrows or WASD. Hold X or Space to go heavy: harder to shove, but slower.</div>
-  <div><label>Team <select id="team"><option value="0">Free for all</option><option value="1">Red</option><option value="2">Blue</option><option value="3">Green</option><option value="4">Yellow</option><option value="-1">Spectate</option></select></label> <label>Rounds to win <input id="goal" type="number" min="1" max="10" value="5"></label> <button id="bot">Add bot</button></div>
+  <div>Hold heavy to be harder to shove, but slower. Change keys under Controls. Hosts can type /kick name.</div>
+  <div><label>Team <select id="team"><option value="0">Free for all</option><option value="1">Red</option><option value="2">Blue</option><option value="3">Green</option><option value="4">Yellow</option><option value="-1">Spectate</option></select></label> <label>Rounds to win <input id="goal" type="number" min="1" max="10" value="5"></label> <button id="bot">Add bot</button> <button id="invite">Copy invite link</button></div>
   <div id="log" aria-live="polite" style="max-height:120px;overflow:auto"></div>
   <input id="say" maxlength="120" aria-label="Chat message" placeholder="Press Enter to chat">
   <div><button id="start">Start match</button> <button id="mute">Mute sound</button> <button id="leave">Leave room</button></div>

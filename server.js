@@ -1,11 +1,12 @@
 import http from 'node:http';
+import { auth, save } from './accounts.js';
 import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { WebSocketServer } from 'ws';
 import { ARENAS, step, spawn, platsAt } from './sim.js';
 
 const server = http.createServer(async (req, res) => {
-  const file = { '/': 'index.html', '/client.js': 'client.js', '/editor.js': 'editor.js' }[req.url.split('?')[0]];
+  const file = { '/': 'index.html', '/client.js': 'client.js', '/editor.js': 'editor.js', '/extras.js': 'extras.js' }[req.url.split('?')[0]];
   if (!file) return res.writeHead(404).end();
   res.writeHead(200, { 'content-type': (file.endsWith('js') ? 'text/javascript' : 'text/html') + ';charset=utf-8' });
   res.end(await readFile(new URL('public/' + file, import.meta.url)));
@@ -13,6 +14,7 @@ const server = http.createServer(async (req, res) => {
 const wss = new WebSocketServer({ server, maxPayload: 4096 });
 const clean = m => Array.isArray(m) && m.length <= 40 && m.every(q => Array.isArray(q) && q.length === 7 && q.every(Number.isFinite) && q[2] >= 10 && q[3] >= 10 && q[5] > 0) && m.some(q => !q[4] && !q[6]) ? m : null;
 const rooms = new Map();
+const cleanSkin = s => Array.isArray(s) ? s.filter(l => Array.isArray(l) && l.length === 5 && [0,1,2].includes(l[0]) && l.slice(1,4).every(n => Number.isFinite(n) && Math.abs(n) <= 32) && /^#[0-9a-f]{6}$/i.test(l[4])).slice(0, 8) : [];
 let nextId = 1;
 const send = (ws, m) => ws.readyState === 1 && ws.send(JSON.stringify(m));
 const list = r => [...r.players.values()];
@@ -48,10 +50,15 @@ function leave(ws) {
 function join(ws, r, m) {
   leave(ws);
   const p = { id: nextId++, team: 0, score: 0, alive: false, input: 0,
-    name: String(m.name || '').trim().slice(0, 14) || 'Pebble',
+    name: ws.account ? ws.account.name + ' ✓' : String(m.name || '').replace(/✓/g, '').trim().slice(0, 14) || 'Pebble',
+    skin: cleanSkin(m.skin),
     color: /^#[0-9a-f]{6}$/i.test(m.color) ? m.color : '#ffb000' };
   r.players.set(ws, p); ws.room = r; ws.player = p;
   send(ws, { t: 'joined', id: p.id });
+  for (const [other, q] of r.players) {
+    send(ws, { t: 'skin', id: q.id, skin: q.skin });
+    if (other !== ws) send(other, { t: 'skin', id: p.id, skin: p.skin });
+  }
 }
 
 const safely = f => x => { try { f(x); } catch (e) { console.warn('Ignored a bad message:', e.message); } };
@@ -62,11 +69,32 @@ wss.on('connection', ws => {
     let m; try { m = JSON.parse(data); } catch { return; }
     if (!m) return;
     const r = ws.room;
+    if (m.t === 'auth') {
+      if (!m.token && Date.now() - (ws.tried || 0) < 1000) return send(ws, { t: 'error', text: 'Wait a second and try again.' });
+      if (!m.token) ws.tried = Date.now();
+      auth(m).then(({ user, token, error }) => {
+        if (error) return send(ws, { t: 'error', text: error });
+        ws.account = user;
+        send(ws, { t: 'account', user: user.name, wins: user.wins, prefs: user.prefs, token });
+      }).catch(e => console.warn('Login failed:', e.message));
+      return;
+    }
+    if (m.t === 'logout' && ws.account) { ws.account.token = null; ws.account = null; return save(); }
+    if (m.t === 'prefs' && ws.account) {
+      const keys = {};
+      for (const b of [1, 2, 4, 8]) if (typeof m.prefs.keys?.[b] === 'string') keys[b] = m.prefs.keys[b].slice(0, 20);
+      ws.account.prefs = { keys, skin: cleanSkin(m.prefs.skin) };
+      return save();
+    }
+    if (m.t === 'quick') {
+      const best = [...rooms.values()].filter(x => x !== r && x.open && !x.pass && x.players.size < x.max).sort((a, b) => b.players.size - a.players.size)[0];
+      m = best ? { ...m, t: 'join', code: best.code, pass: '' } : { ...m, t: 'create', open: true, map: null, pass: '', title: '' };
+    }
     if (m.t === 'create') {
       let code; do code = Math.random().toString(36).slice(2, 6).toUpperCase(); while (code.length < 4 || rooms.has(code));
       const custom = m.map ? clean(m.map) : null;
       if (m.map && !custom) return send(ws, { t: 'error', text: 'Your map needs at least one solid platform.' });
-      const room = { code, open: !!m.open, pass: String(m.pass || ''), max: Math.min(8, Math.max(2, m.max|0 || 8)), goal: 5, players: new Map(), phase: 'lobby', custom, map: custom || ARENAS[0], t: 0, round: 0, msg: '', ev: [] };
+      const room = { code, open: !!m.open, title: String(m.title || '').trim().slice(0, 24) || 'Open ledge', pass: String(m.pass || ''), max: Math.min(8, Math.max(2, m.max|0 || 8)), goal: 5, players: new Map(), phase: 'lobby', custom, map: custom || ARENAS[0], t: 0, round: 0, msg: '', ev: [] };
       rooms.set(code, room); join(ws, room, m);
     } else if (m.t === 'join') {
       const room = rooms.get(String(m.code).toUpperCase());
@@ -75,12 +103,16 @@ wss.on('connection', ws => {
       else if (room.players.size >= room.max) send(ws, { t: 'error', text: 'That room is full.' });
       else if (room !== r) join(ws, room, m);
     } else if (m.t === 'list') {
-      send(ws, { t: 'rooms', rooms: [...rooms.values()].filter(x => x.open).map(x => [x.code, x.players.size, x.max, !!x.pass]) });
+      send(ws, { t: 'rooms', rooms: [...rooms.values()].filter(x => x.open).map(x => [x.code, x.players.size, x.max, !!x.pass, x.title]) });
     } else if (m.t === 'leave') leave(ws);
     else if (r && m.t === 'input') ws.player.input = m.i & 15;
     else if (r && m.t === 'chat') {
       const text = String(m.text || '').trim().slice(0, 120);
-      if (text && Date.now() - (ws.said || 0) > 500) { ws.said = Date.now(); tell(r, ws.player.name, text); }
+      if (text.startsWith('/kick ') && ws.player === host(r)) {
+        const who = text.slice(6).trim().toLowerCase();
+        const hit = [...r.players].find(([, q]) => q !== ws.player && q.name.replace(' ✓', '').toLowerCase() === who);
+        if (hit) { r.players.delete(hit[0]); hit[0].room = null; send(hit[0], { t: 'kicked' }); tell(r, '', `${hit[1].name} was removed.`); }
+      } else if (text && Date.now() - (ws.said || 0) > 500) { ws.said = Date.now(); tell(r, ws.player.name, text); }
     } else if (r && r.phase === 'lobby') {
       if (m.t === 'team') { ws.player.team = Math.max(-1, Math.min(4, m.n|0)); ws.player.alive = false; }
       if (ws.player !== host(r)) return;
@@ -112,6 +144,10 @@ setInterval(() => {
           r.phase = 'over'; r.wait = 2.5; r.ev.push('win');
           const w = alive[0];
           if (w) playing(r).filter(p => side(p) === side(w)).forEach(p => p.score++);
+          if (w && w.score >= r.goal && playing(r).filter(p => !p.bot).length > 1) {
+            for (const [sock, p] of r.players) if (side(p) === side(w) && sock.account) sock.account.wins++;
+            save();
+          }
           r.msg = w ? `${w.team ? TEAMS[w.team] + ' team' : w.name} takes the ${w.score >= r.goal ? 'match' : 'round'}` : 'Everyone fell';
         } else if (r.phase === 'over' && (r.wait -= DT) <= 0) {
           if (playing(r).length < 2 || sides(r) < 2 || ps.some(p => p.score >= r.goal)) r.phase = 'lobby'; else newRound(r);
