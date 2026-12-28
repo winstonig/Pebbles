@@ -1,6 +1,6 @@
 import { customMap, myMap } from './editor.js';
 import { prefs, bitFor, drawPebble, connect, account } from './extras.js';
-import { init, looks, trail, dress, track, tick, stats } from './more.js';
+import { init, looks, trail, dress, track, tick, shadow } from './more.js';
 const $ = id => document.getElementById(id), g = $('c').getContext('2d');
 const ws = new WebSocket(location.origin.replace('http', 'ws'));
 const send = m => ws.readyState === 1 && ws.send(JSON.stringify(m));
@@ -53,7 +53,6 @@ ws.onmessage = e => {
     $('log').scrollTop = 1e6;
   }
   if (m.t === 'online') $('count').textContent = `${m.quick} in quick play, ${m.total} online`;
-  if (m.t === 'stats') stats(m.st);
   if (m.t === 'error') $('error').textContent = m.text;
   if (m.t === 'rooms') {
     $('rooms').replaceChildren(...m.rooms.map(([code, n, max, locked, title]) => Object.assign(document.createElement('button'), { textContent: `Join ${title} (${n}/${max}${locked ? ', password' : ''}), code ${code}`, onclick: () => join(code) })));
@@ -91,8 +90,9 @@ function draw(now = 0) {
     if (!alive) return shown.delete(id);
     const s = shown.get(id) || { x, y };
     const k = Math.hypot(x-s.x, y-s.y) > 90 ? 1 : ease; s.x += (x - s.x)*k; s.y += (y - s.y)*k; shown.set(id, s);
-    g.globalAlpha = safe ? .5 : 1; const tint = g.fillStyle; trail(g, id, s.x, s.y, tail); g.globalAlpha = safe ? .5 : 1;
+    g.globalAlpha = safe ? .5 : 1; const tint = g.fillStyle; shadow(g, state.plats, s.x, s.y); trail(g, id, s.x, s.y, tail); g.globalAlpha = safe ? .5 : 1;
     drawPebble(g, s.x, s.y, tint, skins.get(id)); dress(g, s.x, s.y, hat, emote);
+    if (id === me) { g.fillStyle = '#ffb000'; g.fillText('▼', s.x, s.y - 44); }
     if (heavy) { g.beginPath(); g.arc(s.x, s.y, 16, 0, 7); g.strokeStyle = '#ffb000'; g.lineWidth = 5; g.stroke(); }
     g.fillStyle = '#f2f7f5';
     if ($('names').checked) g.fillText(id === me ? `${name} (you)` : name, s.x, s.y - 26);
@@ -105,7 +105,7 @@ function draw(now = 0) {
     g.globalAlpha = 1;
   });
   tick(g);
-  g.fillStyle = '#f2f7f5'; g.textAlign = 'right'; g.fillText(state.quick ? 'Quick play' : 'Room ' + state.code, 788, 22);
+  g.fillStyle = '#f2f7f5'; g.textAlign = 'right'; g.fillText(state.quick ? `Quick play, map ${state.no || 1} of 100` : 'Room ' + state.code, 788, 22);
   g.textAlign = 'center'; g.font = '600 28px Fredoka, sans-serif';
   g.fillText(state.count || state.msg || (state.phase === 'lobby' ? (state.quick ? 'Match starting' : state.ps.length < 2 ? 'Start solo to test, or share the room code' : 'Waiting for the host to start') : ''), 400, 90);
 }

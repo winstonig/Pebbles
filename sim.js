@@ -1,14 +1,13 @@
 export const W = 800, H = 500, R = 16;
 // All physics tuning lives here. Units: pixels and seconds.
 export const P = {
-  gravity: 1150, maxFall: 720, runAccel: 2600, airAccel: 1500, maxRun: 330, groundDrag: 9, airDrag: 0.9,
-  jump: 500, jumpCut: 0.55, buffer: 0.12, coyote: 0.11, bounce: 0.7, heavyMass: 3, heavyMove: 0.5, heavyJump: 0.65,
-  drain: 0.5, refill: 0.3, lives: 3, safe: 1.8, dash: 560, dashWait: 1.4, jumps: 1,
+  gravity: 1100, maxFall: 620, runAccel: 1600, airAccel: 1100, maxRun: 230, groundDrag: 13, airDrag: 1.2,
+  jump: 490, jumpCut: 0.55, buffer: 0.12, coyote: 0.11, bounce: 0.5, heavyMass: 3, heavyMove: 0.5, heavyJump: 0.65,
+  drain: 0.5, refill: 0.3, lives: 3, safe: 1.8, dash: 420, dashWait: 1.4, jumps: 1,
 };
 export let Q = P;
 export const use = rules => { Q = rules || P; };
-export const RULES = [{}, {gravity:650}, {groundDrag:1.5, runAccel:1200}, {bounce:1.5}, {maxRun:480, runAccel:3800}, {jump:680}, {lives:1}, {lives:7}, {dashWait:.35}, {heavyMass:8, drain:.2}, {jumps:4}];
-const bump = (p, k) => { if (p.st) p.st[k] = (p.st[k] || 0) + 1; };
+export const RULES = [{}, {gravity:650}, {groundDrag:2, runAccel:900}, {bounce:1.2}, {lives:1}, {lives:7}];
 // platform: [x, y, width, height, swing distance, swing seconds, deadly]
 export const ARENAS = [
   [[150,360,500,24]],
@@ -28,6 +27,21 @@ ARENAS.push(...[
   [[200,300,400,20],[50,420,130,20],[360,180,80,14]], [[70,380,300,20],[240,230,90,14,50,3]], [[170,450,60,14,0,1,1],[60,370,180,20],[320,300,160,18]],
   [[90,200,130,14],[90,400,130,14],[300,300,200,16]], [[20,440,100,18],[160,370,100,18],[300,300,200,18]], [[100,350,140,18],[360,420,80,18],[330,220,140,14,200,7]],
 ].map(half => half.flatMap(q => { const [x,y,w,h,...r] = q; return 2*x+w === W ? [q] : [q, [W-x-w,y,w,h,...(r.length ? [-r[0], r[1], r[2] || 0] : [])]]; })));
+// 100 quick play maps built from seeds in five mirrored layouts
+export const QUICK = Array.from({ length: 100 }, (_, i) => {
+  let s = (i + 1) * 7919;
+  const r = (a, b) => a + (s = s * 48271 % 2147483647) % (b - a + 1);
+  r(0, 1); r(0, 1);
+  const mid = (y, w) => [400 - w/2, y, w, 18], pair = (x, y, w) => [[x, y, w, 18], [800-x-w, y, w, 18]];
+  const low = r(390, 430), up = low - r(80, 92), top = up - r(80, 88);
+  return [
+    () => [mid(low, r(360, 540)), ...pair(r(60, 150), up, r(110, 170)), mid(top, r(90, 180))],
+    () => [...pair(r(50, 130), low, r(210, 260)), mid(up, r(150, 260))],
+    () => [mid(low, r(300, 420)), ...pair(r(40, 110), up, r(120, 170)), ...pair(r(180, 250), top, r(80, 130))],
+    () => [mid(low, r(380, 500)), [...mid(up, r(120, 180)), r(100, 200), r(5, 8)], ...pair(r(90, 180), top, r(80, 130))],
+    () => [...pair(r(40, 90), low, r(180, 220)), mid(low - r(55, 70), r(200, 280)), ...pair(r(130, 220), top, r(90, 130))],
+  ][i % 5]();
+});
 export const platsAt = (map, t) => map.map(([x,y,w,h,s=0,T=1,kill=0]) => [x + s*Math.sin(t*2*Math.PI/T), y, w, h, kill]);
 
 export function spawn(players, map) {
@@ -40,8 +54,8 @@ export function spawn(players, map) {
 }
 
 function out(p, map, ev) {
-  ev.push('out'); bump(p, 'f');
-  if (p.byT > 0) { bump(p.by, 'k'); ev.push(`ko:${p.by.name} knocked out ${p.name}`); p.byT = 0; }
+  ev.push('out');
+  if (p.byT > 0) { ev.push(`ko:${p.by.name} knocked out ${p.name}`); p.byT = 0; }
   if (--p.lives <= 0) return void (p.alive = false);
   const still = map.filter(q => !q[4] && !q[6]), q = still[Math.random()*still.length|0];
   Object.assign(p, { x: q[0]+q[2]/2, y: q[1]-130, vx: 0, vy: 0, safe: Q.safe, grit: 1, jumps: Q.jumps });
@@ -53,7 +67,7 @@ export function step(players, map, t, dt, ev) {
   for (const p of live) {
     const jump = !!(p.input & 4), dir = !!(p.input & 2) - !!(p.input & 1), brace = !!(p.input & 8);
     p.safe -= dt; p.byT -= dt; p.dash -= dt; p.face = dir || p.face;
-    if (p.input & 16 && !p.dashed && p.dash <= 0) { p.vx = p.face*Q.dash; p.vy = Math.min(p.vy, -80); p.dash = Q.dashWait; ev.push('jump'); bump(p, 'd'); }
+    if (p.input & 16 && !p.dashed && p.dash <= 0) { p.vx = p.face*Q.dash; p.vy = Math.min(p.vy, -80); p.dash = Q.dashWait; ev.push('jump'); }
     p.dashed = !!(p.input & 16);
     if (p.ground) p.jumps = Q.jumps;
     // an emptied meter stays off until the key is released
@@ -62,12 +76,13 @@ export function step(players, map, t, dt, ev) {
     p.grit = Math.max(0, Math.min(1, p.grit + (p.heavy ? -Q.drain : Q.refill)*dt));
     const a = (p.ground ? Q.runAccel : Q.airAccel) * (p.heavy ? Q.heavyMove : 1);
     if (dir && p.vx*dir < Q.maxRun) p.vx = dir * Math.min(Q.maxRun, p.vx*dir + a*dt);
+    p.vx = Math.max(-420, Math.min(420, p.vx));
     p.vx *= 1 - (p.ground ? (!dir || Math.abs(p.vx) > Q.maxRun ? Q.groundDrag : 0) : Q.airDrag)*dt;
     p.air = p.ground ? 0 : p.air + dt;
     p.want = jump && !p.held ? Q.buffer : p.want - dt;
     if (p.want > 0 && (p.air <= Q.coyote || p.jumps > 0)) {
       if (p.air > Q.coyote) p.jumps--;
-      p.vy = -Q.jump * (p.heavy ? Q.heavyJump : 1); p.want = 0; p.air = 1; p.cut = false; ev.push('jump'); bump(p, 'j');
+      p.vy = -Q.jump * (p.heavy ? Q.heavyJump : 1); p.want = 0; p.air = 1; p.cut = false; ev.push('jump');
     }
     if (!jump && !p.cut && p.vy < 0) { p.vy *= Q.jumpCut; p.cut = true; }
     p.held = jump;
@@ -83,6 +98,8 @@ export function step(players, map, t, dt, ev) {
       const vn = p.vx*nx + p.vy*ny;
       if (vn < 0) { p.vx -= vn*nx; p.vy -= vn*ny; }
       if (ny < -.6) { p.ground = p.cut = true; p.x += x - before[n][0]; }
+      // ledge hop: clipping an edge while steering into it pops you back up
+      else if (nx*dir < 0 && p.y < y+10 && p.vy > -60) { p.vy = -280; p.cut = true; p.jumps = Q.jumps; }
     });
   }
   const left = live.filter(p => p.alive);

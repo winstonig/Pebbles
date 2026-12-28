@@ -3,7 +3,7 @@ import { auth, save, grant, isVerified, isOwner } from './accounts.js';
 import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { WebSocketServer } from 'ws';
-import { P, ARENAS, RULES, step, spawn, platsAt, use } from './sim.js';
+import { P, ARENAS, RULES, QUICK, step, spawn, platsAt, use } from './sim.js';
 
 const server = http.createServer(async (req, res) => {
   const file = { '/': 'index.html', '/client.js': 'client.js', '/editor.js': 'editor.js', '/extras.js': 'extras.js', '/more.js': 'more.js', '/sim.js': '../sim.js' }[req.url.split('?')[0]];
@@ -53,7 +53,7 @@ function think(p, ps, plats) {
 }
 
 function newRound(r) {
-  r.map = r.custom || ARENAS[r.round++ % ARENAS.length]; r.t = -1.5; r.phase = 'play'; use(r.rules); r.msg = '';
+  const pool = r.quick ? QUICK : ARENAS; r.no = r.round % pool.length + 1; r.map = r.custom || pool[r.round++ % pool.length]; r.t = -1.5; r.phase = 'play'; use(r.rules); r.msg = '';
   list(r).forEach(p => p.alive = false); r.sides = sides(r); spawn(playing(r), r.map);
 }
 function leave(ws) {
@@ -68,11 +68,9 @@ function join(ws, r, m) {
     name: ws.account ? ws.account.name : (ws.guest ||= 'Guest' + (1000 + Math.random()*9000|0)), acc: ws.account,
     skin: cleanSkin(m.skin),
     color: /^#[0-9a-f]{6}$/i.test(m.color) ? m.color : '#ffb000',
-    hat: Math.max(0, Math.min(14, m.hat|0)), trail: Math.max(0, Math.min(6, m.trail|0)),
-    st: ws.account ? (ws.account.stats ||= {}) : (ws.guestStats ||= {}) };
+    hat: Math.max(0, Math.min(26, m.hat|0)), trail: Math.max(0, Math.min(12, m.trail|0)) };
   r.players.set(ws, p); ws.room = r; ws.player = p;
   send(ws, { t: 'joined', id: p.id });
-  send(ws, { t: 'stats', st: p.st });
   for (const [other, q] of r.players) {
     send(ws, { t: 'skin', id: q.id, skin: q.skin });
     if (other !== ws) send(other, { t: 'skin', id: p.id, skin: p.skin });
@@ -108,13 +106,13 @@ wss.on('connection', ws => {
     if (m.t === 'quick') {
       if (r?.quick) return;
       let q = [...rooms.values()].find(x => x.quick && humans(x).length < 8);
-      if (!q) rooms.set((q = { code: 'QP' + nextId++, quick: true, open: false, pass: '', max: 8, goal: 3, players: new Map(), phase: 'lobby', wait: 2, map: ARENAS[0], t: 0, round: Math.random()*ARENAS.length|0, msg: '', ev: [] }).code, q);
+      if (!q) rooms.set((q = { code: 'QP' + nextId++, quick: true, open: false, pass: '', max: 8, goal: 3, players: new Map(), phase: 'lobby', wait: 2, map: QUICK[0], t: 0, round: Math.random()*100|0, msg: '', ev: [] }).code, q);
       join(ws, q, m); fill(q); if (q.phase !== 'lobby') use(), spawn([ws.player], q.map);
       return;
     }
     if (m.t === 'create') {
       let code; do code = Math.random().toString(36).slice(2, 6).toUpperCase(); while (code.length < 4 || rooms.has(code));
-      const custom = m.map ? clean(m.map) : ARENAS[m.pick] || null;
+      const custom = m.map ? clean(m.map) : (Number.isInteger(m.pick) && ARENAS[m.pick]) || null;
       if (m.map && !custom) return send(ws, { t: 'error', text: 'Your map needs at least one solid platform.' });
       const room = { code, rules: { ...P, ...RULES[m.rule] }, open: !!m.open, title: String(m.title || '').trim().slice(0, 24) || 'Open ledge', pass: String(m.pass || ''), max: Math.min(8, Math.max(2, m.max|0 || 8)), goal: 5, players: new Map(), phase: 'lobby', custom, map: custom || ARENAS[0], t: 0, round: 0, msg: '', ev: [] };
       rooms.set(code, room); join(ws, room, m);
@@ -131,7 +129,7 @@ wss.on('connection', ws => {
     else if (r && m.t === 'input') ws.player.input = m.i & 31;
     else if (r && m.t === 'emote') {
       const p = ws.player;
-      if (Date.now() > (p.until || 0)) { p.emote = m.n & 7; p.until = Date.now() + 1500; p.st.e = (p.st.e || 0) + 1; }
+      if (Date.now() > (p.until || 0)) { p.emote = Math.max(0, Math.min(9, m.n|0)); p.until = Date.now() + 1500; }
     } else if (r && m.t === 'chat') {
       const text = String(m.text || '').trim().slice(0, 120);
       if (text.startsWith('/kick ') && ws.player === host(r)) {
@@ -173,20 +171,18 @@ setInterval(() => {
         if (r.phase === 'play' && new Set(alive.map(side)).size <= (r.sides > 1 ? 1 : 0)) {
           r.phase = 'over'; r.wait = 2.5; r.ev.push('win');
           const w = alive[0];
-          if (w) playing(r).filter(p => side(p) === side(w)).forEach(p => { p.score++; if (p.st) p.st.w = (p.st.w || 0) + 1; });
+          if (w) playing(r).filter(p => side(p) === side(w)).forEach(p => p.score++);
           if (w && w.score >= r.goal && playing(r).filter(p => !p.bot).length > 1) {
             for (const [sock, p] of r.players) if (side(p) === side(w) && sock.account) sock.account.wins++;
             save();
           }
           r.msg = w ? `${w.team ? TEAMS[w.team] + ' team' : w.name} takes the ${w.score >= r.goal ? 'match' : 'round'}` : 'Everyone fell';
-          for (const [sock, p] of r.players) if (!p.bot) send(sock, { t: 'stats', st: p.st });
-          save();
         } else if (r.phase === 'over' && (r.wait -= DT) <= 0) {
           if (playing(r).length < 2 || sides(r) < 2 || ps.some(p => p.score >= r.goal)) { r.phase = 'lobby'; r.wait = 4; } else newRound(r);
         }
       }
       if (ticks % 2) continue;
-      const msg = { t: 'state', code: r.code, phase: r.phase, host: host(r)?.id, quick: r.quick, goal: r.goal, msg: r.msg, count: r.t < 0 ? Math.ceil(-r.t*2) : 0, ev: r.ev.splice(0).filter(e => e.startsWith('ko:') ? void tell(r, '', e.slice(3)) : true),
+      const msg = { t: 'state', code: r.code, phase: r.phase, host: host(r)?.id, quick: r.quick, no: r.no, goal: r.goal, msg: r.msg, count: r.t < 0 ? Math.ceil(-r.t*2) : 0, ev: r.ev.splice(0).filter(e => e.startsWith('ko:') ? void tell(r, '', e.slice(3)) : true),
         plats: platsAt(r.map, r.t),
         ps: list(r).map(p => [p.id, p.name, p.color, p.x, p.y, p.alive, p.heavy, p.grit, p.score, p.team, isVerified(p.acc), p.lives, p.safe > 0, p.hat, p.trail, p.until > Date.now() ? p.emote : -1]) };
       for (const ws of r.players.keys()) send(ws, msg);

@@ -1,12 +1,11 @@
 import { ARENAS } from './sim.js';
-import { prefs, store, bitFor } from './extras.js';
+import { prefs, store, bitFor, drawPebble } from './extras.js';
 const $ = id => document.getElementById(id);
-const HATS = ['None', '👑', '🎩', '🧢', '🎓', '⛑️', '🎀', '🌸', '⭐', '🔥', '🍀', '🐸', '👻', '🦄', '🍩'];
-const TRAILS = { None: '', Gold: '#ffd93d', Rose: '#ff5d73', Ice: '#7ee8fa', Violet: '#b388ff', Ghost: '#ffffff', Rainbow: '' };
-const EMOTES = ['👋', '😂', '😎', '😡', '😭', '👍', '💀', '❤️'];
-const THEMES = { Lagoon: '#1f6f78', Night: '#1b1b2f', Grape: '#5b2a86', Forest: '#14532d', Ember: '#7c2d12', Space: '#020617', Berry: '#831843', Slate: '#334155' };
-const MODES = ['Classic', 'Moon', 'Ice', 'Bouncy', 'Turbo', 'Super jump', 'One life', 'Marathon', 'Dash spam', 'Titan', 'Air hops'];
-const GOALS = { k: ['Knockouts', 1, 10, 50, 200, 1000], w: ['Rounds won', 1, 10, 50, 200, 1000], j: ['Jumps', 10, 100, 1000, 5000, 20000], d: ['Dashes', 5, 50, 500, 2000, 10000], f: ['Falls', 1, 25, 100, 500, 2000], e: ['Emotes', 1, 10, 50, 200, 1000] };
+const HATS = ['None', '👑', '🎩', '🧢', '🎓', '⛑️', '🎀', '🌸', '⭐', '🔥', '🍀', '🐸', '👻', '🦄', '🍩', '🐱', '🐶', '🦊', '🐼', '🐵', '🐧', '🍓', '🍕', '🎈', '💎', '🌙', '🌈'];
+const TRAILS = { None: '', Gold: '#ffd93d', Rose: '#ff5d73', Ice: '#7ee8fa', Violet: '#b388ff', Ghost: '#ffffff', Rainbow: '', Lime: '#a3e635', Orange: '#fb923c', Pink: '#f9a8d4', Sky: '#38bdf8', Red: '#ef4444', Mint: '#6ee7b7' };
+const EMOTES = ['👋', '😂', '😎', '😡', '😭', '👍', '💀', '❤️', '🤡', '🥶'];
+const THEMES = { Lagoon: '#1f6f78', Night: '#1b1b2f', Grape: '#5b2a86', Forest: '#14532d', Ember: '#7c2d12', Space: '#020617', Berry: '#831843', Slate: '#334155', Sunset: '#9d3c72', Ocean: '#0c4a6e', Cocoa: '#3f2a1d', Neon: '#2e1065', Moss: '#365314', Void: '#000000' };
+const MODES = ['Classic', 'Moon', 'Ice', 'Bouncy', 'One life', 'Marathon'];
 for (const [id, names] of [['hat', HATS], ['trail', Object.keys(TRAILS)], ['theme', Object.keys(THEMES)], ['rule', MODES]]) $(id).append(...names.map((n, i) => new Option(n, i)));
 $('pick').append(new Option('Rotate all', -1), ...ARENAS.map((_, i) => new Option(`Map ${i+1}`, i)));
 const paint = () => { $('c').style.background = Object.values(THEMES)[+$('theme').value]; };
@@ -28,7 +27,7 @@ export function trail(g, id, x, y, kind) {
 }
 export function dress(g, x, y, hat, emote) {
   g.fillStyle = '#fff'; g.font = '20px sans-serif';
-  if (hat) g.fillText(HATS[hat], x, y - 10);
+  if (hat) g.fillText(HATS[hat], x, y - 8);
   g.font = '30px sans-serif';
   if (emote >= 0) g.fillText(EMOTES[emote], x + 30, y - 36);
   g.font = '14px Fredoka, sans-serif';
@@ -48,11 +47,8 @@ export function tick(g) {
     if (--b[4] < 0) bits.splice(i, 1); else { g.fillStyle = b[5]; g.fillRect(b[0], b[1], 4, 4); }
   }
 }
-export function stats(st) {
-  $('stats').replaceChildren(...Object.entries(GOALS).flatMap(([k, [label, ...goals]]) => goals.map(n => Object.assign(document.createElement('div'), { textContent: `${(st[k] || 0) >= n ? '🏆' : '🔒'} ${label}: ${Math.min(st[k] || 0, n)}/${n}` }))));
-}
 const tabs = document.querySelectorAll('[data-tab]');
-const open = name => tabs.forEach(b => { b.classList.toggle('on', b.dataset.tab === name); $(b.dataset.tab).hidden = b.dataset.tab !== name; });
+const open = name => { if (name === 'controls') $('menu').append($('controls')); tabs.forEach(b => { b.classList.toggle('on', b.dataset.tab === name); $(b.dataset.tab).hidden = b.dataset.tab !== name; }); };
 tabs.forEach(b => b.onclick = () => open(b.dataset.tab));
 $('gear').onclick = () => {
   const panel = $('controls'), away = panel.parentNode !== $('game');
@@ -67,8 +63,8 @@ $('random').onclick = () => {
 };
 export function init(send, press) {
   addEventListener('keydown', e => {
-    const n = +e.code.slice(5) - 1;
-    if (e.code.startsWith('Digit') && n >= 0 && n < 8 && !e.repeat && !bitFor(e.code) && !$('game').hidden && !document.activeElement.matches('input,select')) send({ t: 'emote', n });
+    const n = (+e.code.slice(5) + 9) % 10;
+    if (e.code.startsWith('Digit') && !e.repeat && !bitFor(e.code) && !$('game').hidden && !document.activeElement.matches('input,select')) send({ t: 'emote', n });
   });
   for (const b of $('touch').children) {
     b.onpointerdown = () => press(+b.dataset.k, true);
@@ -84,3 +80,17 @@ export function init(send, press) {
     prev = now;
   }, 16);
 }
+export function shadow(g, plats, x, y) {
+  const under = plats.filter(([px, py, w, , kill]) => !kill && x > px && x < px + w && py > y).sort((a, b) => a[1] - b[1])[0];
+  if (under) { g.fillStyle = '#0006'; g.beginPath(); g.ellipse(x, under[1] + 2, 14, 3, 0, 0, 7); g.fill(); }
+}
+// menu preview: your pebble hopping on a ledge
+const hero = $('hero').getContext('2d'), calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+(function idle(now = 0) {
+  requestAnimationFrame(idle);
+  if ($('menu').hidden) return;
+  const x = calm ? 160 : 160 + Math.sin(now/900)*60, y = calm ? 80 : 80 - Math.abs(Math.sin(now/380))*34;
+  hero.clearRect(0, 0, 320, 120); hero.textAlign = 'center';
+  hero.fillStyle = '#4de1c1'; hero.fillRect(60, 96, 200, 16);
+  trail(hero, 'hero', x, y, +$('trail').value); drawPebble(hero, x, y, $('color').value, prefs.skin); dress(hero, x, y, +$('hat').value, -1);
+})();
