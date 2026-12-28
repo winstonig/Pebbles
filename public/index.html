@@ -3,47 +3,55 @@
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600&display=swap" rel="stylesheet">
 <style>
 body{margin:0;background:#2b2140;color:#f2f7f5;font:16px Fredoka,sans-serif;display:grid;justify-items:center;padding:16px;gap:12px}
-h1{font-size:56px;margin:0;transform:rotate(-3deg)}
-section{display:grid;gap:10px;width:min(800px,100%)}#menu{max-width:560px}#ed{touch-action:none}[hidden]{display:none!important}
+h1{font-size:56px;margin:0;transform:rotate(-3deg)}section{display:grid;gap:10px;width:min(800px,100%)}
 button,input,select{font:inherit;padding:10px;border:0;border-radius:6px}button{background:#ffb000;color:#2b2140;font-weight:600;cursor:pointer}
-canvas{width:100%;background:#1f6f78;border-radius:10px}
+nav,.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}nav button{flex:1;background:#3a2d57;color:#f2f7f5}nav .on{background:#ffb000;color:#2b2140}
+.tab{display:grid;gap:10px;background:#3a2d57;border-radius:12px;padding:16px}[hidden]{display:none!important}summary{cursor:pointer;font-weight:600}
+#quick{font-size:30px;padding:24px}canvas{width:100%;background:#1f6f78;border-radius:10px;touch-action:none}canvas:fullscreen{object-fit:contain}
+#touch button{flex:1;padding:18px;touch-action:none;user-select:none}@media(pointer:fine){#touch{display:none}}
+#stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:6px}
 </style>
 <h1>Ledgefall</h1>
 <section id="menu">
-  <div id="account"><input id="user" maxlength="14" placeholder="Username"> <input id="pw" type="password" maxlength="64" placeholder="Password (8 or more)"> <button id="login">Log in</button> <button id="register">Create account</button></div>
+  <div id="account" class="row"><input id="user" maxlength="14" placeholder="Username"><input id="pw" type="password" maxlength="64" placeholder="Password (8 or more)"><button id="login">Log in</button><button id="register">Create account</button></div>
   <div id="who" hidden><span id="whoami"></span> <button id="logout">Log out</button></div>
-  <button id="quick">Quick play</button>
-  <details><summary>Skin editor</summary>
-    <select id="shape" aria-label="Shape"><option value="0">Dot</option><option value="1">Square</option><option value="2">Triangle</option></select>
-    <input id="paint" type="color" value="#2b2140" aria-label="Layer color"> <label>Size <input id="size" type="range" min="4" max="24" value="8"></label>
-    <p>Click the pebble to add up to 8 layers.</p>
-    <canvas id="skin" width="160" height="160" style="width:160px"></canvas><br>
-    <button id="unlayer">Undo layer</button> <button id="bare">Clear skin</button>
-  </details>
-  <details><summary>Controls</summary><button data-bit="1"></button> <button data-bit="2"></button> <button data-bit="4"></button> <button data-bit="8"></button> <button id="resetkeys">Reset controls</button></details>
-  <input id="title" maxlength="24" placeholder="Room name">
-  <input id="name" maxlength="14" placeholder="Your name">
-  <label>Pebble color <input id="color" type="color" value="#ff5d73"></label>
-  <label><input id="open" type="checkbox" checked> List my room publicly</label>
-  <input id="pass" maxlength="20" placeholder="Room password (optional)">
-  <label>Max players <input id="max" type="number" min="2" max="8" value="8"></label>
-  <button id="create">Create room</button>
-  <input id="code" maxlength="4" placeholder="Room code"><button id="join">Join room</button>
-  <button id="refresh">Show public rooms</button><div id="rooms"></div><div id="error" role="alert"></div>
-  <details><summary>Map editor</summary>
-    <select id="tool" aria-label="Editor tool"><option value="platform">Add platform</option><option value="hazard">Add hazard</option><option value="move">Move</option><option value="erase">Erase</option></select>
-    <button id="undo">Undo</button> <button id="clear">Clear map</button>
-    <p>Drag to draw. Your map saves in this browser.</p>
+  <div id="admin" hidden><input id="vname" maxlength="14" placeholder="Username to verify"> <button id="vadd">Verify</button> <button id="vdel">Remove badge</button></div>
+  <div id="error" role="alert"></div>
+  <nav><button data-tab="play" class="on">Play</button><button data-tab="looks">Looks</button><button data-tab="controls">Controls</button><button data-tab="maps">Map editor</button><button data-tab="record">Trophies</button></nav>
+  <div id="play" class="tab">
+    <button id="quick">Quick play</button><div id="count">Counting players…</div>
+    <div class="row"><input id="code" maxlength="4" placeholder="Room code"><button id="join">Join room</button><button id="refresh">Show public rooms</button></div><div id="rooms"></div>
+    <details id="custom"><summary>Create a room</summary><div class="row">
+      <input id="title" maxlength="24" placeholder="Room name"><input id="pass" maxlength="20" placeholder="Password (optional)">
+      <label>Mode <select id="rule"></select></label><label>Map <select id="pick"></select></label>
+      <label>Max <input id="max" type="number" min="2" max="8" value="8"></label><label><input id="open" type="checkbox" checked> Public</label><button id="create">Create room</button>
+    </div></details>
+  </div>
+  <div id="looks" class="tab" hidden>
+    <div class="row"><label>Color <input id="color" type="color" value="#ff5d73"></label><label>Hat <select id="hat"></select></label><label>Trail <select id="trail"></select></label><label>Arena theme <select id="theme"></select></label></div>
+    <div class="row"><select id="shape" aria-label="Shape"><option value="0">Dot</option><option value="1">Square</option><option value="2">Triangle</option></select><input id="paint" type="color" value="#2b2140" aria-label="Layer color"><label>Size <input id="size" type="range" min="4" max="24" value="8"></label></div>
+    <canvas id="skin" width="160" height="160" style="width:160px"></canvas>
+    <div class="row">Click the pebble to add layers.<button id="unlayer">Undo layer</button><button id="bare">Clear skin</button><button id="random">Random skin</button></div>
+  </div>
+  <div id="controls" class="tab" hidden>
+    <div>Click an action, then press its new key. A key already in use swaps over.</div>
+    <div class="row"><button data-bit="1"></button><button data-bit="2"></button><button data-bit="4"></button><button data-bit="8"></button><button data-bit="16"></button><button id="resetkeys">Reset controls</button></div>
+    <div class="row"><label>Volume <input id="vol" type="range" max="100" value="60"></label><label><input id="shake" type="checkbox" checked> Screen shake</label><label><input id="fx" type="checkbox" checked> Particles</label><label><input id="names" type="checkbox" checked> Names</label></div>
+    <div>Emotes: keys 1 to 8. Gamepad: A jump, B dash, X heavy.</div>
+  </div>
+  <div id="maps" class="tab" hidden>
+    <div class="row"><select id="tool" aria-label="Editor tool"><option value="platform">Add platform</option><option value="hazard">Add hazard</option><option value="mover">Add moving platform</option><option value="move">Move</option><option value="erase">Erase</option></select><button id="undo">Undo</button><button id="redo">Redo</button><button id="mirror">Mirror</button><button id="clear">Clear</button><button id="test">Test with a bot</button></div>
     <canvas id="ed" width="800" height="500"></canvas>
-    <label><input id="usemap" type="checkbox"> Use my map in rooms I create</label>
-  </details>
+    <div class="row"><input id="mapcode" placeholder="Map code"><button id="export">Copy map code</button><button id="import">Load code</button><label><input id="usemap" type="checkbox"> Use my map in rooms I create</label></div>
+  </div>
+  <div id="record" class="tab" hidden><div id="stats">Play a match to start earning trophies.</div></div>
 </section>
 <section id="game" hidden>
   <canvas id="c" width="800" height="500"></canvas>
-  <div>Hold heavy to be harder to shove, but slower. Change keys under Controls. Hosts can type /kick name.</div>
-  <div><label>Team <select id="team"><option value="0">Free for all</option><option value="1">Red</option><option value="2">Blue</option><option value="3">Green</option><option value="4">Yellow</option><option value="-1">Spectate</option></select></label> <label>Rounds to win <input id="goal" type="number" min="1" max="10" value="5"></label> <button id="bot">Add bot</button> <button id="invite">Copy invite link</button></div>
+  <div id="touch" class="row"><button data-k="1">◀</button><button data-k="2">▶</button><button data-k="4">Jump</button><button data-k="16">Dash</button><button data-k="8">Heavy</button></div>
+  <div class="row"><button id="start">Start match</button><button id="bot">Add bot</button><button id="invite">Copy invite link</button><button id="gear">Controls and settings</button><button id="full">Fullscreen</button><button id="mute">Mute sound</button><button id="leave">Leave</button></div>
+  <div class="row"><label>Team <select id="team"><option value="0">Free for all</option><option value="1">Red</option><option value="2">Blue</option><option value="3">Green</option><option value="4">Yellow</option><option value="-1">Spectate</option></select></label><label>Rounds to win <input id="goal" type="number" min="1" max="10" value="5"></label></div>
   <div id="log" aria-live="polite" style="max-height:120px;overflow:auto"></div>
   <input id="say" maxlength="120" aria-label="Chat message" placeholder="Press Enter to chat">
-  <div><button id="start">Start match</button> <button id="mute">Mute sound</button> <button id="leave">Leave room</button></div>
 </section>
 <script type="module" src="/client.js"></script>

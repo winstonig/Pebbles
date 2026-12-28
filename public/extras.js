@@ -2,8 +2,8 @@ const $ = id => document.getElementById(id);
 const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 export const prefs = { keys: {}, skin: [], ...read('prefs') };
-const DEF = { 1: ['ArrowLeft','KeyA'], 2: ['ArrowRight','KeyD'], 4: ['ArrowUp','KeyW'], 8: ['Space','KeyX'] };
-const NAMES = { 1: 'Left', 2: 'Right', 4: 'Jump', 8: 'Heavy' };
+const DEF = { 1: ['ArrowLeft','KeyA'], 2: ['ArrowRight','KeyD'], 4: ['ArrowUp','KeyW'], 8: ['Space','KeyX'], 16: ['ShiftLeft','KeyC'] };
+const NAMES = { 1: 'Left', 2: 'Right', 4: 'Jump', 8: 'Heavy', 16: 'Dash' };
 const codes = b => prefs.keys[b] ? [prefs.keys[b]] : DEF[b];
 export const bitFor = code => +Object.keys(DEF).find(b => codes(b).includes(code)) || 0;
 
@@ -28,7 +28,7 @@ function render() {
   for (const b of document.querySelectorAll('[data-bit]'))
     b.textContent = `${NAMES[b.dataset.bit]}: ${codes(b.dataset.bit).map(c => c.replace(/Key|Arrow/, '')).join(' or ')}`;
 }
-function store() { write('prefs', prefs); send({ t: 'prefs', prefs }); render(); }
+export function store() { write('prefs', prefs); send({ t: 'prefs', prefs }); render(); }
 $('skin').onclick = e => {
   if (prefs.skin.length >= 8) return;
   const r = $('skin').getBoundingClientRect(), at = v => Math.round((v*160/r.width - 80)/4);
@@ -38,27 +38,32 @@ $('skin').onclick = e => {
 $('unlayer').onclick = () => { prefs.skin.pop(); store(); };
 $('bare').onclick = () => { prefs.skin = []; store(); };
 $('color').addEventListener('input', render);
+let waiting;
 for (const b of document.querySelectorAll('[data-bit]')) b.onclick = () => {
-  b.textContent = 'Press a key (Esc cancels)';
+  waiting?.abort(); render(); b.blur(); b.textContent = 'Press a key (Esc cancels)';
+  const mine = waiting = new AbortController();
   addEventListener('keydown', e => {
-    e.preventDefault(); e.stopPropagation();
-    const used = bitFor(e.code);
-    if (used && used !== +b.dataset.bit) $('error').textContent = 'That key is already used.';
-    else if (!['Escape', 'Enter'].includes(e.code)) prefs.keys[b.dataset.bit] = e.code;
+    e.preventDefault(); e.stopImmediatePropagation(); mine.abort();
+    const bit = b.dataset.bit, other = bitFor(e.code);
+    if (!['Escape', 'Enter'].includes(e.code)) {
+      if (other && other !== +bit) prefs.keys[other] = codes(bit)[0];
+      prefs.keys[bit] = e.code;
+    }
     store();
-  }, { capture: true, once: true });
+  }, { capture: true, signal: mine.signal });
 };
 $('resetkeys').onclick = () => { prefs.keys = {}; store(); };
 const sign = register => send({ t: 'auth', register, user: $('user').value, pw: $('pw').value });
 $('login').onclick = () => sign(false);
 $('register').onclick = () => sign(true);
 const signedIn = text => { $('account').hidden = !!text; $('who').hidden = !text; $('whoami').textContent = text; };
-$('logout').onclick = () => { send({ t: 'logout' }); write('session', null); signedIn(''); };
+$('logout').onclick = () => { send({ t: 'logout' }); write('session', null); $('admin').hidden = true; signedIn(''); };
 export function connect(s) { send = s; const saved = read('session'); if (saved) send({ t: 'auth', ...saved }); }
 export function account(m) {
   if (m.token) write('session', { user: m.user, token: m.token });
   if (m.prefs) { Object.assign(prefs, m.prefs); write('prefs', prefs); } else send({ t: 'prefs', prefs });
-  signedIn(`Signed in as ${m.user}. Match wins: ${m.wins}`);
+  $('admin').hidden = !m.owner;
+  signedIn(`Signed in as ${m.user}${m.verified ? ' ✔️' : ''}. Match wins: ${m.wins}`);
   $('pw').value = ''; $('error').textContent = ''; render();
 }
 render();
