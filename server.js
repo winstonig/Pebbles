@@ -3,10 +3,10 @@ import { auth, save, grant, isVerified, isOwner } from './accounts.js';
 import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { WebSocketServer } from 'ws';
-import { P, ARENAS, RULES, QUICK, step, spawn, platsAt, use } from './sim.js';
+import { ARENAS, QUICK, step, spawn, platsAt } from './sim.js';
 
 const server = http.createServer(async (req, res) => {
-  const file = { '/': 'index.html', '/client.js': 'client.js', '/editor.js': 'editor.js', '/extras.js': 'extras.js', '/more.js': 'more.js', '/sim.js': '../sim.js' }[req.url.split('?')[0]];
+  const file = { '/': 'index.html', '/client.js': 'client.js', '/editor.js': 'editor.js', '/extras.js': 'extras.js', '/sim.js': '../sim.js' }[req.url.split('?')[0]];
   if (!file) return res.writeHead(404).end();
   res.writeHead(200, { 'content-type': (file.endsWith('js') ? 'text/javascript' : 'text/html') + ';charset=utf-8' });
   res.end(await readFile(new URL('public/' + file, import.meta.url)));
@@ -32,28 +32,22 @@ function fill(r) {
   for (let n = r.players.size; n < 4; n++) r.players.set({}, bot(n));
   for (let n = r.players.size; n > 4 && bots.length; n--) r.players.delete(bots.pop()[0]);
 }
-// bots: recover first, then line up a shove, brace against charges and dash in
+// bots: chase, but steer back early because momentum carries them
 function think(p, ps, plats) {
   const gap = o => Math.hypot(o.x-p.x, o.y-p.y);
-  const foe = ps.filter(o => o.alive && !(o.safe > 0) && side(o) !== side(p)).sort((a, b) => gap(a)-gap(b))[0];
+  const foe = ps.filter(o => o.alive && side(o) !== side(p)).sort((a, b) => gap(a)-gap(b))[0];
   const solid = plats.filter(q => !q[4]);
-  const floor = x => solid.some(([px,y,w]) => x > px+8 && x < px+w-8 && y >= p.y);
-  const under = floor(p.x);
-  let goal = foe ? foe.x : 400, jump = foe && foe.y < p.y-35, dash = false, heavy = false;
-  if (!under) {
-    goal = solid.map(([x,,w]) => Math.max(x+30, Math.min(p.x, x+w-30))).sort((a, b) => Math.abs(a-p.x)-Math.abs(b-p.x))[0] ?? 400;
-    jump = p.vy > 60 || (p.held && p.vy < 0); dash = p.jumps < 1 && p.vy > 150;
-  } else if (foe) {
-    const d = Math.sign(foe.x-p.x), near = gap(foe);
-    heavy = near < 60 && (p.vx-foe.vx)*d < -120;
-    dash = near < 120 && near > 40 && Math.abs(foe.y-p.y) < 25 && floor(p.x+d*110) && Math.random() < .03;
-    if (p.ground && !floor(p.x + Math.sign(goal-p.x)*35) && !jump) goal = p.x;
-  }
-  p.input = (goal < p.x-8 ? 1 : goal > p.x+8 ? 2 : 0) | (jump && !p.held ? 4 : jump && p.vy < 0 ? 4 : 0) | (heavy ? 8 : 0) | (dash ? 16 : 0);
+  const floor = x => solid.some(([px,y,w]) => x > px+10 && x < px+w-10 && y >= p.y);
+  let goal = foe ? foe.x : 400, jump = foe && foe.y < p.y-30, heavy = false;
+  if (!floor(p.x) || !floor(p.x + p.vx*.5)) {
+    goal = solid.map(([x,,w]) => x + w/2).sort((a, b) => Math.abs(a-p.x)-Math.abs(b-p.x))[0] ?? 400;
+    jump = true;
+  } else if (foe) heavy = gap(foe) < 60 && (p.vx-foe.vx)*Math.sign(foe.x-p.x) < -100;
+  p.input = (goal < p.x-8 ? 1 : goal > p.x+8 ? 2 : 0) | (jump ? 4 : 0) | (heavy ? 8 : 0);
 }
 
 function newRound(r) {
-  const pool = r.quick ? QUICK : ARENAS; r.no = r.round % pool.length + 1; r.map = r.custom || pool[r.round++ % pool.length]; r.t = -1.5; r.phase = 'play'; use(r.rules); r.msg = '';
+  const pool = r.quick ? QUICK : ARENAS; r.no = r.round % pool.length + 1; r.map = r.custom || pool[r.round++ % pool.length]; r.t = -1.5; r.phase = 'play'; r.msg = '';
   list(r).forEach(p => p.alive = false); r.sides = sides(r); spawn(playing(r), r.map);
 }
 function leave(ws) {
@@ -67,8 +61,7 @@ function join(ws, r, m) {
   const p = { id: nextId++, team: 0, score: 0, alive: false, input: 0,
     name: ws.account ? ws.account.name : (ws.guest ||= 'Guest' + (1000 + Math.random()*9000|0)), acc: ws.account,
     skin: cleanSkin(m.skin),
-    color: /^#[0-9a-f]{6}$/i.test(m.color) ? m.color : '#ffb000',
-    hat: Math.max(0, Math.min(26, m.hat|0)), trail: Math.max(0, Math.min(12, m.trail|0)) };
+    color: /^#[0-9a-f]{6}$/i.test(m.color) ? m.color : '#ffb000' };
   r.players.set(ws, p); ws.room = r; ws.player = p;
   send(ws, { t: 'joined', id: p.id });
   for (const [other, q] of r.players) {
@@ -107,14 +100,14 @@ wss.on('connection', ws => {
       if (r?.quick) return;
       let q = [...rooms.values()].find(x => x.quick && humans(x).length < 8);
       if (!q) rooms.set((q = { code: 'QP' + nextId++, quick: true, open: false, pass: '', max: 8, goal: 3, players: new Map(), phase: 'lobby', wait: 2, map: QUICK[0], t: 0, round: Math.random()*100|0, msg: '', ev: [] }).code, q);
-      join(ws, q, m); fill(q); if (q.phase !== 'lobby') use(), spawn([ws.player], q.map);
+      join(ws, q, m); fill(q);
       return;
     }
     if (m.t === 'create') {
       let code; do code = Math.random().toString(36).slice(2, 6).toUpperCase(); while (code.length < 4 || rooms.has(code));
       const custom = m.map ? clean(m.map) : (Number.isInteger(m.pick) && ARENAS[m.pick]) || null;
       if (m.map && !custom) return send(ws, { t: 'error', text: 'Your map needs at least one solid platform.' });
-      const room = { code, rules: { ...P, ...RULES[m.rule] }, open: !!m.open, title: String(m.title || '').trim().slice(0, 24) || 'Open ledge', pass: String(m.pass || ''), max: Math.min(8, Math.max(2, m.max|0 || 8)), goal: 5, players: new Map(), phase: 'lobby', custom, map: custom || ARENAS[0], t: 0, round: 0, msg: '', ev: [] };
+      const room = { code, open: !!m.open, title: String(m.title || '').trim().slice(0, 24) || 'Open ledge', pass: String(m.pass || ''), max: Math.min(8, Math.max(2, m.max|0 || 8)), goal: 5, players: new Map(), phase: 'lobby', custom, map: custom || ARENAS[0], t: 0, round: 0, msg: '', ev: [] };
       rooms.set(code, room); join(ws, room, m);
       if (m.test) { room.players.set({}, bot(1)); newRound(room); }
     } else if (m.t === 'join') {
@@ -127,10 +120,7 @@ wss.on('connection', ws => {
       send(ws, { t: 'rooms', rooms: [...rooms.values()].filter(x => x.open).map(x => [x.code, x.players.size, x.max, !!x.pass, x.title]) });
     } else if (m.t === 'leave') leave(ws);
     else if (r && m.t === 'input') ws.player.input = m.i & 31;
-    else if (r && m.t === 'emote') {
-      const p = ws.player;
-      if (Date.now() > (p.until || 0)) { p.emote = Math.max(0, Math.min(9, m.n|0)); p.until = Date.now() + 1500; }
-    } else if (r && m.t === 'chat') {
+    else if (r && m.t === 'chat') {
       const text = String(m.text || '').trim().slice(0, 120);
       if (text.startsWith('/kick ') && ws.player === host(r)) {
         const who = text.slice(6).trim().toLowerCase();
@@ -166,7 +156,7 @@ setInterval(() => {
         const ps = list(r);
         const plats = platsAt(r.map, r.t);
         ps.forEach(p => p.bot && p.alive && think(p, ps, plats));
-        r.t += DT; use(r.rules); if (r.t > 0) step(ps, r.map, r.t, DT, r.ev);
+        r.t += DT; if (r.t > 0) step(ps, r.map, r.t, DT, r.ev);
         const alive = ps.filter(p => p.alive);
         if (r.phase === 'play' && new Set(alive.map(side)).size <= (r.sides > 1 ? 1 : 0)) {
           r.phase = 'over'; r.wait = 2.5; r.ev.push('win');
@@ -182,9 +172,9 @@ setInterval(() => {
         }
       }
       if (ticks % 2) continue;
-      const msg = { t: 'state', code: r.code, phase: r.phase, host: host(r)?.id, quick: r.quick, no: r.no, goal: r.goal, msg: r.msg, count: r.t < 0 ? Math.ceil(-r.t*2) : 0, ev: r.ev.splice(0).filter(e => e.startsWith('ko:') ? void tell(r, '', e.slice(3)) : true),
+      const msg = { t: 'state', code: r.code, phase: r.phase, host: host(r)?.id, quick: r.quick, no: r.no, goal: r.goal, msg: r.msg, count: r.t < 0 ? Math.ceil(-r.t*2) : 0, ev: r.ev.splice(0),
         plats: platsAt(r.map, r.t),
-        ps: list(r).map(p => [p.id, p.name, p.color, p.x, p.y, p.alive, p.heavy, p.grit, p.score, p.team, isVerified(p.acc), p.lives, p.safe > 0, p.hat, p.trail, p.until > Date.now() ? p.emote : -1]) };
+        ps: list(r).map(p => [p.id, p.name, p.color, p.x, p.y, p.alive, p.heavy, p.grit, p.score, p.team, isVerified(p.acc)]) };
       for (const ws of r.players.keys()) send(ws, msg);
     }
   }

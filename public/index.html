@@ -17,6 +17,7 @@ nav,.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}nav button{flex
 summary{cursor:pointer;font-weight:600}details .row{margin-top:12px}
 canvas{width:100%;background:#1f6f78;border-radius:14px;touch-action:none}#hero{background:none;width:320px;max-width:100%;justify-self:center}canvas:fullscreen{object-fit:contain}
 #touch button{flex:1;padding:18px;touch-action:none;user-select:none}@media(pointer:fine){#touch{display:none}}
+#c{box-shadow:0 10px 0 #100a26}
 </style>
 <h1>Ledgefall</h1>
 <section id="menu">
@@ -32,22 +33,19 @@ canvas{width:100%;background:#1f6f78;border-radius:14px;touch-action:none}#hero{
   <div id="play" class="tab">
     <div class="row"><input id="code" maxlength="4" placeholder="Room code"><button id="join">Join room</button><button id="refresh">Show public rooms</button></div><div id="rooms"></div>
     <details id="custom"><summary>Create a room</summary><div class="row">
-      <input id="title" maxlength="24" placeholder="Room name"><input id="pass" maxlength="20" placeholder="Password (optional)">
-      <label>Mode <select id="rule"></select></label><label>Map <select id="pick"></select></label>
+      <input id="title" maxlength="24" placeholder="Room name"><input id="pass" maxlength="20" placeholder="Password (optional)"><label>Map <select id="pick"></select></label>
       <label>Max <input id="max" type="number" min="2" max="8" value="8"></label><label><input id="open" type="checkbox" checked> Public</label><button id="create">Create room</button>
     </div></details>
   </div>
   <div id="looks" class="tab" hidden>
-    <div class="row"><label>Color <input id="color" type="color" value="#ff5d73"></label><label>Hat <select id="hat"></select></label><label>Trail <select id="trail"></select></label><label>Arena theme <select id="theme"></select></label></div>
+    <div class="row"><label>Color <input id="color" type="color" value="#ff5d73"></label></div>
     <div class="row"><select id="shape" aria-label="Shape"><option value="0">Dot</option><option value="1">Square</option><option value="2">Triangle</option></select><input id="paint" type="color" value="#2b2140" aria-label="Layer color"><label>Size <input id="size" type="range" min="4" max="24" value="8"></label></div>
     <canvas id="skin" width="160" height="160" style="width:160px"></canvas>
-    <div class="row">Click the pebble to add layers.<button id="unlayer">Undo layer</button><button id="bare">Clear skin</button><button id="random">Random skin</button></div>
+    <div class="row">Click the pebble to add layers.<button id="unlayer">Undo layer</button><button id="bare">Clear skin</button></div>
   </div>
   <div id="controls" class="tab" hidden>
     <div>Click an action, then press its new key. A key already in use swaps over.</div>
     <div class="row"><button data-bit="1"></button><button data-bit="2"></button><button data-bit="4"></button><button data-bit="8"></button><button data-bit="16"></button><button id="resetkeys">Reset controls</button></div>
-    <div class="row"><label>Volume <input id="vol" type="range" max="100" value="60"></label><label><input id="shake" type="checkbox" checked> Screen shake</label><label><input id="fx" type="checkbox" checked> Particles</label><label><input id="names" type="checkbox" checked> Names</label></div>
-    <div>Emotes: keys 1 to 9 and 0. Gamepad: A jump, B dash, X heavy.</div>
   </div>
   <div id="maps" class="tab" hidden>
     <div class="row"><select id="tool" aria-label="Editor tool"><option value="platform">Add platform</option><option value="hazard">Add hazard</option><option value="mover">Add moving platform</option><option value="move">Move</option><option value="erase">Erase</option></select><button id="undo">Undo</button><button id="redo">Redo</button><button id="mirror">Mirror</button><button id="clear">Clear</button><button id="test">Test with a bot</button></div>
@@ -57,8 +55,8 @@ canvas{width:100%;background:#1f6f78;border-radius:14px;touch-action:none}#hero{
 </section>
 <section id="game" hidden>
   <canvas id="c" width="800" height="500"></canvas>
-  <div id="touch" class="row"><button data-k="1">◀</button><button data-k="2">▶</button><button data-k="4">Jump</button><button data-k="16">Dash</button><button data-k="8">Heavy</button></div>
-  <div class="row"><button id="start">Start match</button><button id="bot">Add bot</button><button id="invite">Copy invite link</button><button id="gear">Controls and settings</button><button id="full">Fullscreen</button><button id="mute">Mute sound</button><button id="leave">Leave</button></div>
+  <div id="touch" class="row"><button data-k="1">◀</button><button data-k="2">▶</button><button data-k="4">▲</button><button data-k="16">▼</button><button data-k="8">Heavy</button></div>
+  <div class="row"><button id="start">Start match</button><button id="bot">Add bot</button><button id="invite">Copy invite link</button><button id="gear">Controls</button><button id="full">Fullscreen</button><button id="mute">Mute sound</button><button id="leave">Leave</button></div>
   <div class="row"><label>Team <select id="team"><option value="0">Free for all</option><option value="1">Red</option><option value="2">Blue</option><option value="3">Green</option><option value="4">Yellow</option><option value="-1">Spectate</option></select></label><label>Rounds to win <input id="goal" type="number" min="1" max="10" value="5"></label></div>
   <div id="log" aria-live="polite" style="max-height:120px;overflow:auto"></div>
   <input id="say" maxlength="120" aria-label="Chat message" placeholder="Press Enter to chat">

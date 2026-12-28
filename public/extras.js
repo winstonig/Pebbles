@@ -2,8 +2,8 @@ const $ = id => document.getElementById(id);
 const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 export const prefs = { keys: {}, skin: [], ...read('prefs') };
-const DEF = { 1: ['ArrowLeft','KeyA'], 2: ['ArrowRight','KeyD'], 4: ['ArrowUp','KeyW'], 8: ['Space','KeyX'], 16: ['ShiftLeft','KeyC'] };
-const NAMES = { 1: 'Left', 2: 'Right', 4: 'Jump', 8: 'Heavy', 16: 'Dash' };
+const DEF = { 1: ['ArrowLeft','KeyA'], 2: ['ArrowRight','KeyD'], 4: ['ArrowUp','KeyW'], 8: ['KeyX','Space'], 16: ['ArrowDown','KeyS'] };
+const NAMES = { 1: 'Left', 2: 'Right', 4: 'Up', 8: 'Heavy', 16: 'Down' };
 const codes = b => prefs.keys[b] ? [prefs.keys[b]] : DEF[b];
 export const bitFor = code => +Object.keys(DEF).find(b => codes(b).includes(code)) || 0;
 

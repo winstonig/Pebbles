@@ -1,13 +1,10 @@
 export const W = 800, H = 500, R = 16;
-// All physics tuning lives here. Units: pixels and seconds.
+// All physics tuning lives here. Units: pixels and seconds. Movement is momentum based.
 export const P = {
-  gravity: 1100, maxFall: 620, runAccel: 1600, airAccel: 1100, maxRun: 230, groundDrag: 13, airDrag: 1.2,
-  jump: 490, jumpCut: 0.55, buffer: 0.12, coyote: 0.11, bounce: 0.5, heavyMass: 3, heavyMove: 0.5, heavyJump: 0.65,
-  drain: 0.5, refill: 0.3, lives: 3, safe: 1.8, dash: 420, dashWait: 1.4, jumps: 1,
+  gravity: 900, maxFall: 700, runAccel: 850, airAccel: 520, maxRun: 240, friction: 3, drag: 0.35,
+  jump: 480, coyote: 0.06, dive: 900, rebound: 0.25, bounce: 0.95,
+  heavyMass: 3, heavyMove: 0.5, heavyJump: 0.65, drain: 0.5, refill: 0.25,
 };
-export let Q = P;
-export const use = rules => { Q = rules || P; };
-export const RULES = [{}, {gravity:650}, {groundDrag:2, runAccel:900}, {bounce:1.2}, {lives:1}, {lives:7}];
 // platform: [x, y, width, height, swing distance, swing seconds, deadly]
 export const ARENAS = [
   [[150,360,500,24]],
@@ -22,9 +19,9 @@ export const ARENAS = [
 ];
 // these list one half; anything off centre is mirrored
 ARENAS.push(...[
-  [[100,390,200,20],[340,290,120,16]], [[40,420,180,20],[220,320,120,16],[330,220,140,16]], [[150,400,250,22],[60,260,110,16]],
+  [[100,390,200,20],[340,290,120,16]], [[40,420,180,20],[220,320,120,16],[330,220,140,16]], [[150,400,250,22],[60,290,110,16]],
   [[80,360,120,20],[260,430,140,20],[350,250,100,14]], [[60,300,150,18,60,5],[300,420,200,22]], [[120,420,560,22],[385,300,30,120],[150,260,130,14]],
-  [[200,300,400,20],[50,420,130,20],[360,180,80,14]], [[70,380,300,20],[240,230,90,14,50,3]], [[170,450,60,14,0,1,1],[60,370,180,20],[320,300,160,18]],
+  [[200,300,400,20],[50,420,130,20],[360,180,80,14]], [[70,380,300,20],[240,260,90,14,50,3]], [[170,450,60,14,0,1,1],[60,370,180,20],[320,300,160,18]],
   [[90,200,130,14],[90,400,130,14],[300,300,200,16]], [[20,440,100,18],[160,370,100,18],[300,300,200,18]], [[100,350,140,18],[360,420,80,18],[330,220,140,14,200,7]],
 ].map(half => half.flatMap(q => { const [x,y,w,h,...r] = q; return 2*x+w === W ? [q] : [q, [W-x-w,y,w,h,...(r.length ? [-r[0], r[1], r[2] || 0] : [])]]; })));
 // 100 quick play maps built from seeds in five mirrored layouts
@@ -49,72 +46,50 @@ export function spawn(players, map) {
   players.forEach((p, k) => {
     const q = still[k % still.length];
     Object.assign(p, { x: q[0] + q[2]*(Math.floor(k/still.length)+.5)/per, y: q[1]-R-2, vx: 0, vy: 0,
-      alive: true, lives: Q.lives, safe: Q.safe, dash: 0, jumps: Q.jumps, byT: 0, face: k%2 ? -1 : 1, grit: 1, spent: false, heavy: false, ground: false, held: true, cut: true, air: 1, want: 0, input: 0 });
+      alive: true, grit: 1, spent: false, heavy: false, ground: false, air: 1, input: 0 });
   });
-}
-
-function out(p, map, ev) {
-  ev.push('out');
-  if (p.byT > 0) { ev.push(`ko:${p.by.name} knocked out ${p.name}`); p.byT = 0; }
-  if (--p.lives <= 0) return void (p.alive = false);
-  const still = map.filter(q => !q[4] && !q[6]), q = still[Math.random()*still.length|0];
-  Object.assign(p, { x: q[0]+q[2]/2, y: q[1]-130, vx: 0, vy: 0, safe: Q.safe, grit: 1, jumps: Q.jumps });
 }
 
 export function step(players, map, t, dt, ev) {
   const now = platsAt(map, t), before = platsAt(map, t - dt);
   const live = players.filter(p => p.alive);
   for (const p of live) {
-    const jump = !!(p.input & 4), dir = !!(p.input & 2) - !!(p.input & 1), brace = !!(p.input & 8);
-    p.safe -= dt; p.byT -= dt; p.dash -= dt; p.face = dir || p.face;
-    if (p.input & 16 && !p.dashed && p.dash <= 0) { p.vx = p.face*Q.dash; p.vy = Math.min(p.vy, -80); p.dash = Q.dashWait; ev.push('jump'); }
-    p.dashed = !!(p.input & 16);
-    if (p.ground) p.jumps = Q.jumps;
+    const up = !!(p.input & 4), down = !!(p.input & 16), dir = !!(p.input & 2) - !!(p.input & 1), brace = !!(p.input & 8);
     // an emptied meter stays off until the key is released
     if (!brace) p.spent = false; else if (p.grit <= 0) p.spent = true;
     p.heavy = brace && !p.spent;
-    p.grit = Math.max(0, Math.min(1, p.grit + (p.heavy ? -Q.drain : Q.refill)*dt));
-    const a = (p.ground ? Q.runAccel : Q.airAccel) * (p.heavy ? Q.heavyMove : 1);
-    if (dir && p.vx*dir < Q.maxRun) p.vx = dir * Math.min(Q.maxRun, p.vx*dir + a*dt);
-    p.vx = Math.max(-420, Math.min(420, p.vx));
-    p.vx *= 1 - (p.ground ? (!dir || Math.abs(p.vx) > Q.maxRun ? Q.groundDrag : 0) : Q.airDrag)*dt;
+    p.grit = Math.max(0, Math.min(1, p.grit + (p.heavy ? -P.drain : P.refill)*dt));
+    if (dir && p.vx*dir < P.maxRun) p.vx += dir * (p.ground ? P.runAccel : P.airAccel) * (p.heavy ? P.heavyMove : 1) * dt;
+    p.vx *= 1 - (p.ground && !dir ? P.friction : P.drag)*dt;
     p.air = p.ground ? 0 : p.air + dt;
-    p.want = jump && !p.held ? Q.buffer : p.want - dt;
-    if (p.want > 0 && (p.air <= Q.coyote || p.jumps > 0)) {
-      if (p.air > Q.coyote) p.jumps--;
-      p.vy = -Q.jump * (p.heavy ? Q.heavyJump : 1); p.want = 0; p.air = 1; p.cut = false; ev.push('jump');
-    }
-    if (!jump && !p.cut && p.vy < 0) { p.vy *= Q.jumpCut; p.cut = true; }
-    p.held = jump;
-    p.vy = Math.min(Q.maxFall, p.vy + Q.gravity*(jump && Math.abs(p.vy) < 90 ? .55 : 1)*dt);
+    if (up && p.air <= P.coyote) { p.vy = -P.jump * (p.heavy ? P.heavyJump : 1); p.air = 1; ev.push('jump'); }
+    p.vy = Math.min(P.maxFall, p.vy + (P.gravity + (down ? P.dive : 0))*dt);
     p.x += p.vx*dt; p.y += p.vy*dt; p.ground = false;
     now.forEach(([x,y,w,h,kill], n) => {
       const dx = p.x - Math.max(x, Math.min(p.x, x+w)), dy = p.y - Math.max(y, Math.min(p.y, y+h));
       const d = Math.hypot(dx, dy);
       if (!p.alive || d >= R) return;
-      if (kill) { if (p.safe <= 0) out(p, map, ev); return; }
+      if (kill) { p.alive = false; ev.push('out'); return; }
       const nx = d ? dx/d : 0, ny = d ? dy/d : -1, push = d ? R-d : p.y-y+R;
       p.x += nx*push; p.y += ny*push;
       const vn = p.vx*nx + p.vy*ny;
-      if (vn < 0) { p.vx -= vn*nx; p.vy -= vn*ny; }
-      if (ny < -.6) { p.ground = p.cut = true; p.x += x - before[n][0]; }
-      // ledge hop: clipping an edge while steering into it pops you back up
-      else if (nx*dir < 0 && p.y < y+10 && p.vy > -60) { p.vy = -280; p.cut = true; p.jumps = Q.jumps; }
+      if (vn < 0) { const k = vn < -220 ? 1 + P.rebound : 1; p.vx -= k*vn*nx; p.vy -= k*vn*ny; }
+      if (ny < -.6) { p.ground = true; p.x += x - before[n][0]; }
     });
   }
   const left = live.filter(p => p.alive);
   for (let k = 0; k < 3; k++) for (let i = 0; i < left.length; i++) for (let j = i+1; j < left.length; j++) {
     const p = left[i], q = left[j], dx = q.x-p.x, dy = q.y-p.y, d = Math.hypot(dx, dy);
-    if (d >= 2*R || p.safe > 0 || q.safe > 0) continue;
-    const nx = d ? dx/d : 1, ny = d ? dy/d : 0, ip = p.heavy ? 1/Q.heavyMass : 1, iq = q.heavy ? 1/Q.heavyMass : 1;
+    if (d >= 2*R) continue;
+    const nx = d ? dx/d : 1, ny = d ? dy/d : 0, ip = p.heavy ? 1/P.heavyMass : 1, iq = q.heavy ? 1/P.heavyMass : 1;
     const fix = (2*R-d)/(ip+iq);
     p.x -= nx*fix*ip; p.y -= ny*fix*ip; q.x += nx*fix*iq; q.y += ny*fix*iq;
+    if (ny > .6) p.ground = true; else if (ny < -.6) q.ground = true;
     const rel = (q.vx-p.vx)*nx + (q.vy-p.vy)*ny;
     if (rel >= 0) continue;
-    const J = -(1+Q.bounce)*rel/(ip+iq);
-    p.by = q; q.by = p; p.byT = q.byT = 3;
+    const J = -(1+P.bounce)*rel/(ip+iq);
     p.vx -= J*ip*nx; p.vy -= J*ip*ny; q.vx += J*iq*nx; q.vy += J*iq*ny;
     if (rel < -150) ev.push('hit');
   }
-  for (const p of left) if (p.y > H+40 || p.x < -40 || p.x > W+40) out(p, map, ev);
+  for (const p of left) if (p.y > H+40 || p.x < -40 || p.x > W+40) { p.alive = false; ev.push('out'); }
 }
