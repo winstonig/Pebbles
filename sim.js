@@ -1,9 +1,9 @@
 export const W = 800, H = 500, R = 16;
 // All physics tuning lives here. Units: pixels and seconds. Movement is momentum based.
 export const P = {
-  gravity: 900, maxFall: 700, runAccel: 850, airAccel: 520, maxRun: 240, friction: 3, drag: 0.35,
-  jump: 480, coyote: 0.06, dive: 900, rebound: 0.25, bounce: 0.95,
-  heavyMass: 3, heavyMove: 0.5, heavyJump: 0.65, drain: 0.5, refill: 0.25,
+  gravity: 900, maxFall: 700, runAccel: 850, airAccel: 520, maxRun: 240, friction: 2, drag: 0.35,
+  jump: 480, coyote: 0.06, dive: 900, rebound: 0.25, bounce: 0.95, kick: 170,
+  pace: 0.8, heavyMass: 3, heavyMove: 0.5, heavyJump: 0.65, drain: 0.5, refill: 0.25,
 };
 // platform: [x, y, width, height, swing distance, swing seconds, deadly]
 export const ARENAS = [
@@ -87,9 +87,12 @@ export function step(players, map, t, dt, ev) {
     if (ny > .6) p.ground = true; else if (ny < -.6) q.ground = true;
     const rel = (q.vx-p.vx)*nx + (q.vy-p.vy)*ny;
     if (rel >= 0) continue;
-    const J = -(1+P.bounce)*rel/(ip+iq);
+    // real impacts always kick apart; soft ones stay calm so you can stand on heads
+    let J = -(rel < -40 ? 1+P.bounce : 1)*rel;
+    if (rel < -40 && Math.abs(ny) < .7) J = Math.max(J, P.kick-rel);
+    J /= ip+iq;
     p.vx -= J*ip*nx; p.vy -= J*ip*ny; q.vx += J*iq*nx; q.vy += J*iq*ny;
-    if (rel < -150) ev.push('hit');
+    if (rel < -90) ev.push('hit');
   }
   for (const p of left) if (p.y > H+40 || p.x < -40 || p.x > W+40) { p.alive = false; ev.push('out'); }
 }

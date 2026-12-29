@@ -7,10 +7,10 @@ const snap = v => Math.round(v/10)*10;
 const at = e => { const r = $('ed').getBoundingClientRect(); return [snap((e.clientX-r.left)*800/r.width), snap((e.clientY-r.top)*500/r.height)]; };
 function draw(extra) {
   g.clearRect(0, 0, 800, 500);
-  g.fillStyle = '#ffffff18';
+  g.fillStyle = '#14233b18';
   for (let x = 50; x < 800; x += 50) g.fillRect(x, 0, 1, 500);
   for (let y = 50; y < 500; y += 50) g.fillRect(0, y, 800, 1);
-  for (const [x,y,w,h,,,kill] of extra ? [...map, extra] : map) { g.fillStyle = kill ? '#ff3b3b' : '#f2f7f5'; g.fillRect(x,y,w,h); }
+  for (const [x,y,w,h,,,kill] of extra ? [...map, extra] : map) { g.fillStyle = kill ? '#ff3b3b' : '#14233b'; g.fillRect(x,y,w,h); }
 }
 const save = () => { try { localStorage.setItem('map', JSON.stringify(map)); } catch {} draw(); };
 const remember = () => { history.push(JSON.stringify(map)); future = []; };

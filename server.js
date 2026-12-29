@@ -3,9 +3,12 @@ import { auth, save, grant, isVerified, isOwner } from './accounts.js';
 import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { WebSocketServer } from 'ws';
-import { ARENAS, QUICK, step, spawn, platsAt } from './sim.js';
+import { P, ARENAS, QUICK, step, spawn, platsAt } from './sim.js';
 
 const server = http.createServer(async (req, res) => {
+  const sound = req.url.match(/^\/sounds\/(jump|hit|out|win|music)\.mp3$/);
+  if (sound) return readFile(new URL(`public/sounds/${sound[1]}.mp3`, import.meta.url))
+    .then(b => res.writeHead(200, { 'content-type': 'audio/mpeg' }).end(b), () => res.writeHead(404).end());
   const file = { '/': 'index.html', '/client.js': 'client.js', '/editor.js': 'editor.js', '/extras.js': 'extras.js', '/sim.js': '../sim.js' }[req.url.split('?')[0]];
   if (!file) return res.writeHead(404).end();
   res.writeHead(200, { 'content-type': (file.endsWith('js') ? 'text/javascript' : 'text/html') + ';charset=utf-8' });
@@ -156,7 +159,7 @@ setInterval(() => {
         const ps = list(r);
         const plats = platsAt(r.map, r.t);
         ps.forEach(p => p.bot && p.alive && think(p, ps, plats));
-        r.t += DT; if (r.t > 0) step(ps, r.map, r.t, DT, r.ev);
+        r.t += DT*P.pace; if (r.t > 0) step(ps, r.map, r.t, DT*P.pace, r.ev);
         const alive = ps.filter(p => p.alive);
         if (r.phase === 'play' && new Set(alive.map(side)).size <= (r.sides > 1 ? 1 : 0)) {
           r.phase = 'over'; r.wait = 2.5; r.ev.push('win');

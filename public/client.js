@@ -10,14 +10,23 @@ ws.onopen = () => connect(send);
 try { $('color').value = localStorage.getItem('color') || $('color').value; } catch {}
 $('color').onchange = () => { try { localStorage.setItem('color', $('color').value); } catch {} };
 $('pick').append(new Option('Rotate all', -1), ...ARENAS.map((_, i) => new Option(`Map ${i+1}`, i)));
+const clips = {}, music = new Audio('/sounds/music.mp3');
+music.loop = true; music.volume = .35;
+async function loadSounds() {
+  for (const k of ['jump', 'hit', 'out', 'win']) try {
+    const r = await fetch(`/sounds/${k}.mp3`);
+    if (r.ok) clips[k] = await audio.decodeAudioData(await r.arrayBuffer());
+  } catch {}
+}
 function beep(kind) {
   if (muted || !audio) return;
+  if (clips[kind]) { const s = audio.createBufferSource(); s.buffer = clips[kind]; s.connect(audio.destination); return s.start(); }
   const o = audio.createOscillator(), v = audio.createGain(), t = audio.currentTime;
   o.frequency.value = { jump: 330, hit: 130, out: 80, win: 660 }[kind];
   v.gain.setValueAtTime(.08, t); v.gain.exponentialRampToValueAtTime(.001, t + .15);
   o.connect(v).connect(audio.destination); o.start(); o.stop(t + .15);
 }
-const profile = () => { audio ||= new AudioContext(); $('error').textContent = ''; return { color: $('color').value, pass: $('pass').value, skin: prefs.skin, pick: +$('pick').value }; };
+const profile = () => { if (!audio) { audio = new AudioContext(); loadSounds(); } music.play().catch(() => {}); $('error').textContent = ''; return { color: $('color').value, pass: $('pass').value, skin: prefs.skin, pick: +$('pick').value }; };
 $('create').onclick = () => send({ t: 'create', open: $('open').checked, map: customMap(), max: +$('max').value, title: $('title').value, ...profile() });
 $('test').onclick = () => send({ t: 'create', test: true, map: myMap(), ...profile() });
 const join = code => send({ t: 'join', code, ...profile() });
@@ -29,14 +38,13 @@ $('bot').onclick = () => send({ t: 'bot' });
 for (const [id, on] of [['vadd', true], ['vdel', false]]) $(id).onclick = () => send({ t: 'verify', user: $('vname').value, on });
 $('invite').onclick = () => navigator.clipboard?.writeText(`${location.origin}/?room=${state.code}`).then(() => { $('invite').textContent = 'Link copied'; });
 $('code').value = new URLSearchParams(location.search).get('room') || '';
-$('custom').open = !!$('code').value;
 for (const k of ['team', 'goal']) $(k).onchange = () => { send({ t: k, n: +$(k).value }); $(k).blur(); };
 $('say').onfocus = () => { bits = 0; send({ t: 'input', i: 0 }); };
 $('say').onkeydown = e => {
   if (e.key !== 'Enter' || e.isComposing) return;
   e.stopPropagation(); send({ t: 'chat', text: $('say').value }); $('say').value = ''; $('say').blur();
 };
-$('mute').onclick = () => { muted = !muted; $('mute').textContent = muted ? 'Unmute sound' : 'Mute sound'; };
+$('mute').onclick = () => { muted = music.muted = !muted; $('mute').textContent = muted ? 'Unmute sound' : 'Mute sound'; };
 $('full').onclick = () => $('c').requestFullscreen?.();
 
 const tabs = document.querySelectorAll('[data-tab]');
@@ -44,14 +52,15 @@ const tab = name => {
   if (name === 'controls') $('menu').append($('controls'));
   tabs.forEach(b => { b.classList.toggle('on', b.dataset.tab === name); $(b.dataset.tab).hidden = b.dataset.tab !== name; });
 };
-tabs.forEach(b => b.onclick = () => tab(b.dataset.tab));
+tabs.forEach(b => b.onclick = () => { tab(b.dataset.tab); if (b.dataset.tab === 'browser') send({ t: 'list' }); });
+if ($('code').value) tab('browser');
 $('gear').onclick = () => {
   const panel = $('controls'), away = panel.parentNode !== $('game');
   (away ? $('game') : $('menu')).append(panel); panel.hidden = !away;
 };
 const show = playing => {
   $('menu').hidden = playing; $('game').hidden = !playing;
-  if (!playing) { state = null; bits = 0; shown.clear(); tab('play'); }
+  if (!playing) { music.pause(); state = null; bits = 0; shown.clear(); tab('play'); }
 };
 $('leave').onclick = () => { send({ t: 'leave' }); show(false); };
 ws.onclose = () => { show(false); $('error').textContent = 'Connection lost. Reload the page.'; };
@@ -69,8 +78,13 @@ ws.onmessage = e => {
     $('log').scrollTop = 1e6;
   }
   if (m.t === 'rooms') {
-    $('rooms').replaceChildren(...m.rooms.map(([code, n, max, locked, title]) => Object.assign(document.createElement('button'), { textContent: `Join ${title} (${n}/${max}${locked ? ', password' : ''}), code ${code}`, onclick: () => join(code) })));
-    if (!m.rooms.length) $('rooms').textContent = 'No public rooms yet. Create one.';
+    $('rooms').replaceChildren(...m.rooms.map(([code, n, max, locked, title]) => {
+      const row = document.createElement('tr');
+      for (const text of [title, code, `${n}/${max}`, locked ? 'Yes' : 'No']) row.insertCell().textContent = text;
+      row.insertCell().append(Object.assign(document.createElement('button'), { textContent: 'Join', onclick: () => join(code) }));
+      return row;
+    }));
+    if (!m.rooms.length) $('rooms').innerHTML = '<tr><td colspan="5">No public rooms right now. Create one below.</td></tr>';
   }
   if (m.t === 'state' && !$('game').hidden) {
     state = m; new Set(m.ev).forEach(beep);
@@ -101,38 +115,31 @@ function draw(now) {
   const ease = 1 - Math.exp(-Math.min(50, now - then) * .03); then = now;
   if (!state) return;
   g.clearRect(0, 0, 800, 500);
-  for (const [x,y,w,h,kill] of state.plats) { box(g, x, y+6, w, h, '#0004'); box(g, x, y, w, h, kill ? '#ff5d73' : '#f6f3ff'); }
-  g.textAlign = 'center'; g.font = '14px Fredoka, sans-serif';
+  for (const [x,y,w,h,kill] of state.plats) { box(g, x, y+5, w, h, '#14233b'); box(g, x, y, w, h, kill ? '#e0413a' : '#f8fbff'); g.fillStyle = kill ? '#ff9a8f' : '#3f9c6d'; g.fillRect(x+2, y, w-4, 5); }
+  g.textAlign = 'center'; g.font = '14px Barlow, sans-serif';
   for (const [id, name, color, x, y, alive, heavy, grit, , team, verified] of state.ps) {
     if (!alive) { shown.delete(id); continue; }
     const s = shown.get(id) || { x, y };
     s.x += (x - s.x)*ease; s.y += (y - s.y)*ease; shown.set(id, s);
     drawPebble(g, s.x, s.y, TEAM[team-1] || color, skins.get(id));
-    g.beginPath(); g.arc(s.x, s.y, heavy ? 14 : 16, 0, 7); g.lineWidth = heavy ? 5 : 2; g.strokeStyle = heavy ? '#fff' : '#0007'; g.stroke();
-    g.fillStyle = id === me ? '#ffd166' : '#f6f3ff';
+    g.beginPath(); g.arc(s.x, s.y, heavy ? 14 : 16, 0, 7); g.lineWidth = heavy ? 5 : 2; g.strokeStyle = heavy ? '#14233b' : '#0007'; g.stroke();
+    g.fillStyle = id === me ? '#a33d00' : '#14233b';
     g.fillText(name, s.x, s.y - 26);
     if (verified) {
       const bx = s.x + g.measureText(name).width/2 + 10;
       g.beginPath(); g.arc(bx, s.y - 31, 7, 0, 7); g.fillStyle = '#1d9bf0'; g.fill(); g.fillStyle = '#fff'; g.fillText('✓', bx, s.y - 26);
     }
-    if (grit < 1) box(g, s.x - 16, s.y + 22, Math.max(1, 32*grit), 4, '#f6f3ff');
+    if (grit < 1) box(g, s.x - 16, s.y + 22, Math.max(1, 32*grit), 4, '#14233b');
   }
   g.textAlign = 'left';
   [...state.ps].sort((a, b) => b[8] - a[8]).forEach(([, name, color, , , alive, , , score, team], n) => {
-    g.globalAlpha = alive ? 1 : .45; g.fillStyle = TEAM[team-1] || color; g.fillText(`● ${name}  ${score}`, 14, 24 + n*19);
+    g.globalAlpha = alive ? 1 : .45; g.fillStyle = TEAM[team-1] || color; g.fillText('●', 14, 24 + n*19); g.fillStyle = '#14233b'; g.fillText(`${name}  ${score}`, 30, 24 + n*19);
   });
-  g.globalAlpha = 1; g.textAlign = 'right'; g.fillStyle = '#f6f3ff';
+  g.globalAlpha = 1; g.textAlign = 'right'; g.fillStyle = '#14233b';
   g.fillText(state.quick ? `Quick play, map ${state.no || 1}` : 'Room ' + state.code, 786, 24);
   g.fillText(`First to ${state.goal}`, 786, 43);
-  g.textAlign = 'center'; g.font = `600 ${state.count ? 72 : 30}px Fredoka, sans-serif`;
+  g.textAlign = 'center'; g.font = `600 ${state.count ? 72 : 30}px Barlow, sans-serif`;
   g.fillText(state.count || state.msg || (state.phase !== 'lobby' ? '' : state.quick ? 'Match starting' : state.ps.length < 2 ? 'Add a bot or share the room code' : 'Waiting for the host to start'), 400, 110);
 }
 requestAnimationFrame(draw);
 
-const hero = $('hero').getContext('2d'), calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-(function idle(now = 0) {
-  requestAnimationFrame(idle);
-  if ($('menu').hidden) return;
-  hero.clearRect(0, 0, 320, 120); box(hero, 70, 96, 180, 14, '#4de1c1');
-  drawPebble(hero, 160, calm ? 80 : 80 - Math.abs(Math.sin(now/420))*34, $('color').value, prefs.skin);
-})();

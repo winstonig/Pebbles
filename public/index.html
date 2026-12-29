@@ -1,56 +1,68 @@
 <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Ledgefall</title>
-<link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Fredoka:wght@400;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@400;700&display=swap" rel="stylesheet">
 <style>
-body{margin:0;min-height:100vh;color:#f6f3ff;font:16px Fredoka,sans-serif;display:grid;justify-items:center;align-content:start;padding:16px;gap:12px;
-background:linear-gradient(#4de1c140,#4de1c140) 5% 18%/130px 14px,linear-gradient(#ff5d7340,#ff5d7340) 95% 34%/170px 14px,linear-gradient(#ffb00040,#ffb00040) 8% 74%/100px 14px,linear-gradient(#4de1c130,#4de1c130) 92% 85%/120px 14px,linear-gradient(#170f33,#3b1d60 55%,#8a2f6a);background-repeat:no-repeat;background-attachment:fixed}
-h1,button{font-family:'Lilita One',Fredoka,sans-serif;font-weight:400}
-h1{font-size:clamp(52px,13vw,104px);margin:0;transform:rotate(-3deg);text-shadow:0 5px 0 #ff5d73,0 11px 0 #100a26}
-body:has(#game:not([hidden])) h1{font-size:34px}
-section{display:grid;gap:14px;width:min(800px,100%)}#menu{max-width:680px}
-input,select,button{font-size:16px;padding:11px 14px;border:0;border-radius:12px}input,select{font-family:inherit;background:#f6f3ff;color:#170f33}
-button{background:#ffb000;color:#2a1640;cursor:pointer;box-shadow:0 5px 0 #a35f00;margin-bottom:5px}button:active{transform:translateY(4px);box-shadow:0 1px 0 #a35f00}
-:focus-visible{outline:3px solid #4de1c1;outline-offset:2px}
-nav,.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}nav button{flex:1;background:#3d2c6e;color:#f6f3ff;box-shadow:0 5px 0 #150e30}nav .on{background:#4de1c1;color:#10233a;box-shadow:0 5px 0 #1f8c77}
-.tab,.bar{display:grid;gap:12px;background:#231848e6;border-radius:20px;padding:18px;border-bottom:9px solid #100a26}[hidden]{display:none!important}
-#quick{font-size:42px;padding:22px;background:#ff5d73;color:#fff;box-shadow:0 8px 0 #a52a47;text-shadow:0 3px 0 #a52a47}#count{text-align:center;color:#4de1c1;font-weight:600}
-summary{cursor:pointer;font-weight:600}details .row{margin-top:12px}
-canvas{width:100%;background:#1f6f78;border-radius:14px;touch-action:none}#hero{background:none;width:320px;max-width:100%;justify-self:center}canvas:fullscreen{object-fit:contain}
-#touch button{flex:1;padding:18px;touch-action:none;user-select:none}@media(pointer:fine){#touch{display:none}}
-#c{box-shadow:0 10px 0 #100a26}
+:root{--ink:#14233b;--chalk:#f8fbff;--sun:#ffb21e;--moss:#3f9c6d;--pale:#e3f3fc}
+body{margin:0;min-height:100vh;box-sizing:border-box;background:linear-gradient(#58ade3,#d3edf8) fixed;color:var(--ink);font:16px Nunito,sans-serif;display:grid;justify-items:center;align-content:start;padding:16px}
+#frame{width:min(860px,100%)}
+header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:12px;margin-bottom:18px}
+h1,h2,button,th{font-family:'Lilita One',Nunito,sans-serif;font-weight:400;margin:0}
+h1{font-size:56px;line-height:1;color:var(--chalk);text-shadow:0 5px 0 var(--ink)}h2{font-size:28px}
+#count{background:var(--ink);color:var(--chalk);border-radius:99px;padding:5px 14px}
+nav{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}nav button{flex:1;white-space:nowrap}
+.view,#game{background:var(--chalk);border:3px solid var(--ink);border-radius:18px;box-shadow:0 8px 0 var(--ink);padding:20px;display:grid;gap:14px;align-content:start;min-width:0}
+#menu>.view{min-height:320px}[hidden]{display:none!important}
+button,input,select{font:inherit;color:var(--ink);border:2px solid var(--ink);border-radius:10px;padding:7px 14px;background:#fff}
+button{font-family:'Lilita One',Nunito,sans-serif;box-shadow:0 4px 0 var(--ink);cursor:pointer}button:hover{background:var(--pale)}button:active{transform:translateY(3px);box-shadow:0 1px 0 var(--ink)}
+nav .on,nav .on:hover,#quick,#create,#start{background:var(--sun)}
+#quick{justify-self:center;font-size:32px;padding:12px 72px}
+.scene{height:150px;border-radius:12px;background:radial-gradient(circle at 38% 62%,var(--sun) 22px,var(--ink) 23px 26px,#0000 27px),radial-gradient(circle at 56% 40%,#ef5b67 22px,var(--ink) 23px 26px,#0000 27px),linear-gradient(var(--moss),var(--moss)) 50% 118px/60% 8px no-repeat,linear-gradient(var(--ink),var(--ink)) 50% 126px/60% 14px no-repeat,var(--pale)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+table{width:100%;border-collapse:separate;border-spacing:0 8px}th{text-align:left;font-size:15px;padding:0 12px}
+td{background:var(--pale);padding:8px 12px;border-block:2px solid var(--ink)}td:first-child{border-left:2px solid var(--ink);border-radius:12px 0 0 12px;font-weight:700}td:last-child{border-right:2px solid var(--ink);border-radius:0 12px 12px 0}
+summary{cursor:pointer;font-weight:700;margin-bottom:10px}
+:focus-visible{outline:3px solid #7a3fd1;outline-offset:2px}
+#error{color:#8d1b14;font-weight:700;margin-bottom:8px}
+canvas{max-width:100%;background:#bfe3f5;border-radius:10px;touch-action:none}#c,#ed{width:100%;display:block}canvas:fullscreen{object-fit:contain;border-radius:0}
+#game{padding:12px}#touch button{flex:1;padding:16px;touch-action:none;user-select:none}@media(pointer:fine){#touch{display:none}}
 </style>
-<h1>Ledgefall</h1>
+<div id="frame">
+<header><h1>Ledgefall</h1><span id="count">Connecting…</span></header>
+<div id="error" role="alert"></div>
 <section id="menu">
-  <canvas id="hero" width="320" height="120" aria-hidden="true"></canvas>
-  <button id="quick">Quick play</button><div id="count">Counting players…</div>
-  <div class="bar">
-    <div id="account" class="row"><input id="user" maxlength="14" placeholder="Username"><input id="pw" type="password" maxlength="64" placeholder="Password (8 or more)"><button id="login">Log in</button><button id="register">Create account</button></div>
-    <div id="who" hidden><span id="whoami"></span> <button id="logout">Log out</button></div>
-    <div id="admin" class="row" hidden><input id="vname" maxlength="14" placeholder="Username to verify"><button id="vadd">Verify</button><button id="vdel">Remove badge</button></div>
+  <nav><button data-tab="play" class="on">Quick play</button><button data-tab="browser">Rooms</button><button data-tab="looks">Skin</button><button data-tab="controls">Controls</button><button data-tab="maps">Map editor</button><button data-tab="accountview">Account</button></nav>
+  <div id="play" class="view">
+    <div class="scene" aria-hidden="true"></div><h2>Knock them off</h2><div>Free for all across 100 maps. First to 3 wins the match.</div><button id="quick">Play</button>
   </div>
-  <div id="error" role="alert"></div>
-  <nav><button data-tab="play" class="on">Rooms</button><button data-tab="looks">Looks</button><button data-tab="controls">Controls</button><button data-tab="maps">Map editor</button></nav>
-  <div id="play" class="tab">
-    <div class="row"><input id="code" maxlength="4" placeholder="Room code"><button id="join">Join room</button><button id="refresh">Show public rooms</button></div><div id="rooms"></div>
+  <div id="browser" class="view" hidden>
+    <h2>Rooms</h2>
+    <div class="row"><input id="code" maxlength="4" size="8" placeholder="Room code"><input id="pass" maxlength="20" placeholder="Password, if any"><button id="join">Join by code</button><button id="refresh">Refresh</button></div>
+    <table><thead><tr><th>Room</th><th>Code</th><th>Players</th><th>Password</th><th></th></tr></thead><tbody id="rooms"></tbody></table>
     <details id="custom"><summary>Create a room</summary><div class="row">
-      <input id="title" maxlength="24" placeholder="Room name"><input id="pass" maxlength="20" placeholder="Password (optional)"><label>Map <select id="pick"></select></label>
-      <label>Max <input id="max" type="number" min="2" max="8" value="8"></label><label><input id="open" type="checkbox" checked> Public</label><button id="create">Create room</button>
+      <input id="title" maxlength="24" placeholder="Room name"><label>Map <select id="pick"></select></label><label>Max <input id="max" type="number" min="2" max="8" value="8"></label><label><input id="open" type="checkbox" checked> Public</label><button id="create">Create</button>
     </div></details>
   </div>
-  <div id="looks" class="tab" hidden>
-    <div class="row"><label>Color <input id="color" type="color" value="#ff5d73"></label></div>
-    <div class="row"><select id="shape" aria-label="Shape"><option value="0">Dot</option><option value="1">Square</option><option value="2">Triangle</option></select><input id="paint" type="color" value="#2b2140" aria-label="Layer color"><label>Size <input id="size" type="range" min="4" max="24" value="8"></label></div>
+  <div id="looks" class="view" hidden>
+    <h2>Skin</h2>
+    <div class="row"><label>Base color <input id="color" type="color" value="#d9a441"></label><select id="shape" aria-label="Shape"><option value="0">Dot</option><option value="1">Square</option><option value="2">Triangle</option></select><label>Layer <input id="paint" type="color" value="#1e201c"></label><label>Size <input id="size" type="range" min="4" max="24" value="8"></label></div>
     <canvas id="skin" width="160" height="160" style="width:160px"></canvas>
-    <div class="row">Click the pebble to add layers.<button id="unlayer">Undo layer</button><button id="bare">Clear skin</button></div>
+    <div class="row">Click the pebble to add a layer.<button id="unlayer">Undo layer</button><button id="bare">Clear</button></div>
   </div>
-  <div id="controls" class="tab" hidden>
-    <div>Click an action, then press its new key. A key already in use swaps over.</div>
-    <div class="row"><button data-bit="1"></button><button data-bit="2"></button><button data-bit="4"></button><button data-bit="8"></button><button data-bit="16"></button><button id="resetkeys">Reset controls</button></div>
+  <div id="controls" class="view" hidden>
+    <h2>Controls</h2><div>Click an action, then press the new key. A key already in use swaps over.</div>
+    <div class="row"><button data-bit="1"></button><button data-bit="2"></button><button data-bit="4"></button><button data-bit="16"></button><button data-bit="8"></button><button id="resetkeys">Reset</button></div>
   </div>
-  <div id="maps" class="tab" hidden>
+  <div id="maps" class="view" hidden>
     <div class="row"><select id="tool" aria-label="Editor tool"><option value="platform">Add platform</option><option value="hazard">Add hazard</option><option value="mover">Add moving platform</option><option value="move">Move</option><option value="erase">Erase</option></select><button id="undo">Undo</button><button id="redo">Redo</button><button id="mirror">Mirror</button><button id="clear">Clear</button><button id="test">Test with a bot</button></div>
     <canvas id="ed" width="800" height="500"></canvas>
-    <div class="row"><input id="mapcode" placeholder="Map code"><button id="export">Copy map code</button><button id="import">Load code</button><label><input id="usemap" type="checkbox"> Use my map in rooms I create</label></div>
+    <div class="row"><input id="mapcode" placeholder="Map code"><button id="export">Copy code</button><button id="import">Load code</button><label><input id="usemap" type="checkbox"> Use in my rooms</label></div>
+  </div>
+  <div id="accountview" class="view" hidden>
+    <h2>Account</h2>
+    <div id="account" class="row"><input id="user" maxlength="14" placeholder="Username"><input id="pw" type="password" maxlength="64" placeholder="Password (8 or more)"><button id="login">Log in</button><button id="register">Create account</button></div>
+    <div id="who" class="row" hidden><span id="whoami"></span><button id="logout">Log out</button></div>
+    <div id="admin" class="row" hidden><input id="vname" maxlength="14" placeholder="Username to verify"><button id="vadd">Verify</button><button id="vdel">Remove badge</button></div>
+    <div>Without an account you play as a guest.</div>
   </div>
 </section>
 <section id="game" hidden>
@@ -58,7 +70,8 @@ canvas{width:100%;background:#1f6f78;border-radius:14px;touch-action:none}#hero{
   <div id="touch" class="row"><button data-k="1">◀</button><button data-k="2">▶</button><button data-k="4">▲</button><button data-k="16">▼</button><button data-k="8">Heavy</button></div>
   <div class="row"><button id="start">Start match</button><button id="bot">Add bot</button><button id="invite">Copy invite link</button><button id="gear">Controls</button><button id="full">Fullscreen</button><button id="mute">Mute sound</button><button id="leave">Leave</button></div>
   <div class="row"><label>Team <select id="team"><option value="0">Free for all</option><option value="1">Red</option><option value="2">Blue</option><option value="3">Green</option><option value="4">Yellow</option><option value="-1">Spectate</option></select></label><label>Rounds to win <input id="goal" type="number" min="1" max="10" value="5"></label></div>
-  <div id="log" aria-live="polite" style="max-height:120px;overflow:auto"></div>
+  <div id="log" aria-live="polite" style="max-height:110px;overflow:auto"></div>
   <input id="say" maxlength="120" aria-label="Chat message" placeholder="Press Enter to chat">
 </section>
+</div>
 <script type="module" src="/client.js"></script>
