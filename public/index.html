@@ -30,10 +30,16 @@ kbd{border:1px solid var(--line);background:var(--raised);padding:0 6px}
 summary{cursor:pointer;margin-bottom:8px}
 :focus-visible{outline:2px solid #7fc4ff;outline-offset:1px}
 #error{color:#ff8a80;margin-bottom:6px}
-canvas{max-width:100%;background:#080e1b;border:1px solid var(--line);touch-action:none}#c,#ed{width:100%;display:block}canvas:fullscreen{object-fit:contain;border:0}
+canvas{max-width:100%;background:#080e1b;border:1px solid var(--line);touch-action:none}#c,#ed,#tut{width:100%;display:block}canvas:fullscreen{object-fit:contain;border:0}
 #touch button{flex:1;padding:16px;touch-action:none;user-select:none}@media(pointer:fine){#touch{display:none}}
 @media(max-width:640px){#menu{grid-template-columns:1fr}nav{display:flex;flex-wrap:wrap}#menu>.view{grid-column:1;grid-row:2}.skinner{grid-template-columns:1fr}}
 input[type=number]{width:66px;padding:4px 6px}
+/* flat, quiet styling */
+:root{--bg:#11151d;--panel:#1a202b;--raised:#252d3b;--line:#2e3849}
+header,.view,#game{border:0;border-radius:14px;box-shadow:none}
+h1,h2,button,th,dt{font-family:Nunito,sans-serif;font-weight:700}h2{border:0;padding:0}
+button,input,select{border-radius:8px;box-shadow:none;border-color:transparent}
+canvas{border:0;border-radius:10px;background:#161c27}
 </style>
 <div id="frame">
 <header><h1>Ledgefall</h1><span id="level">Level 1</span><progress id="xpbar" max="20" value="0" aria-label="Progress to next level"></progress><span id="xptext"></span><span id="count">Connecting…</span></header>
@@ -48,7 +54,7 @@ input[type=number]{width:66px;padding:4px 6px}
     <div class="row"><input id="code" maxlength="4" size="8" placeholder="Room code"><input id="pass" maxlength="20" placeholder="Password, if any"><button id="join">Join by code</button><button id="refresh">Refresh</button></div>
     <table><thead><tr><th>Room</th><th>Mode</th><th>Code</th><th>Players</th><th>Password</th><th></th></tr></thead><tbody id="rooms"></tbody></table>
     <details id="custom"><summary>Create a room</summary><div class="row">
-      <input id="title" maxlength="24" placeholder="Room name"><label>Mode <select id="mode"></select></label><label>Map <select id="pick"></select></label><label>Max <input id="max" type="number" min="2" max="8" value="8"></label><label><input id="open" type="checkbox" checked> Public</label><button id="create">Create</button>
+      <input id="title" maxlength="24" placeholder="Room name"><label>Mode <select id="mode"></select></label><label>Map <select id="pick"></select></label><label>Max <input id="max" type="number" min="2" max="8" value="8"></label><label><input id="open" type="checkbox" checked> Public</label><input id="cpass" maxlength="20" placeholder="Password (optional)"><button id="create">Create</button>
     </div></details>
   </div>
   <div id="looks" class="view" hidden>
@@ -59,20 +65,7 @@ input[type=number]{width:66px;padding:4px 6px}
     </div>
     <div>Click the pebble to add a layer, up to 16. Pick a layer in the list to edit it.</div>
   </div>
-  <div id="tutorial" class="view" hidden>
-    <h2>Tutorial</h2>
-    <dl>
-      <dt>Move</dt><dd><kbd data-key="1"></kbd> and <kbd data-key="2"></kbd>. Momentum carries you, so turn back before you reach the edge.</dd>
-      <dt>Jump</dt><dd><kbd data-key="4"></kbd> from a ledge or another pebble’s head. <kbd data-key="16"></kbd> drops you faster.</dd>
-      <dt>Collide</dt><dd>Run or fall into rivals to knock them away. Faster hits send them farther.</dd>
-      <dt>Heavy</dt><dd>Hold <kbd data-key="8"></kbd>. You are harder to push and you shove harder, but you steer and jump worse. The bar under you shows how much is left.</dd>
-      <dt>Knock-outs</dt><dd>Push rivals off the arena or into red ledges.</dd>
-      <dt>Rounds</dt><dd>The last side standing scores a point. Free for all keeps going; team games are first to the round target.</dd>
-      <dt>Arrows</dt><dd>Hold <kbd data-key="32"></kbd> to draw, turn your aim with left and right, release to fire. Arrows shove you; in Death arrows they knock you out.</dd>
-      <dt>Grapple</dt><dd>Hold <kbd data-key="32"></kbd> to hook a ledge inside your ring. Left and right swing you, up and down change the rope. A rival’s touch cuts you loose, and a heavy one locks your grapple for 6 seconds.</dd>
-      <dt>Levels</dt><dd>A round win earns 10 XP and a team match win adds 40. With only bots against you, that is 3 and 10. Log in to keep your level.</dd>
-    </dl>
-  </div>
+  <div id="tutorial" class="view" hidden><h2>Tutorial</h2><canvas id="tut" width="800" height="500"></canvas></div>
   <div id="controls" class="view" hidden>
     <h2>Controls</h2><div>Click an action, then press the new key. A key already in use swaps over.</div>
     <div class="row"><button data-bit="1"></button><button data-bit="2"></button><button data-bit="4"></button><button data-bit="16"></button><button data-bit="8"></button><button data-bit="32"></button><button id="resetkeys">Reset</button></div>
@@ -106,3 +99,4 @@ input[type=number]{width:66px;padding:4px 6px}
 </section>
 </div>
 <script type="module" src="/client.js"></script>
+<script type="module" src="/tutorial.js"></script>

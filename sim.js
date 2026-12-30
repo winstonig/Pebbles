@@ -2,7 +2,7 @@ export const W = 800, H = 500, R = 16;
 // All physics tuning lives here. Units: pixels and seconds. Movement is momentum based.
 export const P = {
   gravity: 900, maxFall: 700, runAccel: 850, airAccel: 520, maxRun: 240, friction: 2, drag: 0.35,
-  jump: 480, coyote: 0.06, dive: 900, rebound: 0.25, bounce: 0.95, kick: 170,
+  jump: 400, coyote: 0.06, dive: 900, rebound: 0.25, bounce: 0.95, kick: 170,
   pace: 0.8, heavyMass: 3, heavyMove: 0.5, heavyJump: 0.65, drain: 0.5, refill: 0.25,
 };
 // platform: [x, y, width, height, swing distance, swing seconds, deadly]
@@ -30,7 +30,7 @@ export const QUICK = Array.from({ length: 100 }, (_, i) => {
   const r = (a, b) => a + (s = s * 48271 % 2147483647) % (b - a + 1);
   r(0, 1); r(0, 1);
   const mid = (y, w) => [400 - w/2, y, w, 18], pair = (x, y, w) => [[x, y, w, 18], [800-x-w, y, w, 18]];
-  const low = r(390, 430), up = low - r(80, 92), top = up - r(80, 88);
+  const low = r(390, 430), up = low - r(58, 68), top = up - r(58, 66);
   return [
     () => [mid(low, r(360, 540)), ...pair(r(60, 150), up, r(110, 170)), mid(top, r(90, 180))],
     () => [...pair(r(50, 130), low, r(210, 260)), mid(up, r(150, 260))],
@@ -114,8 +114,8 @@ export function abilities(players, arrows, map, mode, t, dt, ev) {
     const held = !!(p.input & 32);
     p.cool = Math.max(0, (p.cool || 0) - dt);
     if (bow && held && !p.cool) {
-      if (!p.charge) p.aim = p.vx < 0 ? Math.PI + .3 : -.3;
-      p.aim += (!!(p.input & 2) - !!(p.input & 1))*3.5*dt;
+      if (!p.charge) { p.aim = p.vx < 0 ? Math.PI + .3 : -.3; p.turn = 0; }
+      p.turn += ((!!(p.input & 2) - !!(p.input & 1))*3.5 - p.turn)*Math.min(1, 12*dt); p.aim += p.turn*dt;
       p.charge = Math.min(1, (p.charge || 0) + dt*1.4);
     } else if (bow && p.charge) {
       const v = 300 + 600*p.charge, c = Math.cos(p.aim), s = Math.sin(p.aim);
@@ -214,4 +214,9 @@ export function hookTarget(plats, px, py) {
     if (d > R+2 && d <= RANGE && rank < score) { score = rank; best = [n, x, y, d]; }
   });
   return best;
+}
+// ledges sit closer together to suit the jump height
+for (const list of Object.values(MAPS)) for (const m of list) {
+  const base = Math.max(...m.map(q => q[1]));
+  for (const q of m) { q[1] = Math.round(base - (base-q[1])*.72); if (q[3] > 30) q[3] = Math.round(q[3]*.72); }
 }

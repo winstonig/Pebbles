@@ -5,6 +5,7 @@ export const prefs = { keys: {}, skin: [], ...read('prefs') };
 const DEF = { 1: ['ArrowLeft','KeyA'], 2: ['ArrowRight','KeyD'], 4: ['ArrowUp','KeyW'], 8: ['KeyX','Space'], 16: ['ArrowDown','KeyS'], 32: ['KeyZ','ShiftLeft'] };
 const NAMES = { 1: 'Left', 2: 'Right', 4: 'Up', 8: 'Heavy', 16: 'Down', 32: 'Special' };
 const codes = b => prefs.keys[b] ? [prefs.keys[b]] : DEF[b];
+export const keyName = b => codes(b)[0].replace(/Key|Arrow/, '');
 export const bitFor = code => +Object.keys(DEF).find(b => codes(b).includes(code)) || 0;
 
 const SHAPES = ['Dot', 'Square', 'Triangle', 'Ring', 'Star', 'Stripe'];
@@ -96,9 +97,7 @@ render();
 export function drawPlats(g, plats) {
   for (const [x,y,w,h,kind=0,a=0] of plats) {
     g.save(); g.translate(x+w/2, y+h/2); g.rotate(a*Math.PI/180);
-    g.fillStyle = '#03060c'; g.fillRect(-w/2, -h/2+5, w, h);
-    g.fillStyle = ['#c8d3ea', '#e0413a', '#b86bff', '#9fe3ff'][kind]; g.fillRect(-w/2, -h/2, w, h);
-    g.fillStyle = ['#3f9c6d', '#ff9a8f', '#efd4ff', '#ffffff'][kind]; g.fillRect(-w/2, -h/2, w, Math.min(5, h));
+    g.fillStyle = ['#dfe5ee', '#ef5350', '#a77bf3', '#a5e4f7'][kind]; g.beginPath(); g.roundRect(-w/2, -h/2, w, h, 4); g.fill();
     g.restore();
   }
 }

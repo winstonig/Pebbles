@@ -9,7 +9,7 @@ const server = http.createServer(async (req, res) => {
   const sound = req.url.match(/^\/sounds\/(jump|hit|out|win|music)\.mp3$/);
   if (sound) return readFile(new URL(`public/sounds/${sound[1]}.mp3`, import.meta.url))
     .then(b => res.writeHead(200, { 'content-type': 'audio/mpeg' }).end(b), () => res.writeHead(404).end());
-  const file = { '/': 'index.html', '/client.js': 'client.js', '/editor.js': 'editor.js', '/extras.js': 'extras.js', '/sim.js': '../sim.js' }[req.url.split('?')[0]];
+  const file = { '/': 'index.html', '/client.js': 'client.js', '/editor.js': 'editor.js', '/extras.js': 'extras.js', '/sim.js': '../sim.js', '/tutorial.js': 'tutorial.js' }[req.url.split('?')[0]];
   if (!file) return res.writeHead(404).end();
   res.writeHead(200, { 'content-type': (file.endsWith('js') ? 'text/javascript' : 'text/html') + ';charset=utf-8' });
   res.end(await readFile(new URL('public/' + file, import.meta.url)));
@@ -194,8 +194,10 @@ setInterval(() => {
       if (ticks % 2) continue;
       const msg = { t: 'state', mode: r.mode, arrows: r.arrows.map(a => [a.x|0, a.y|0, a.vx|0, a.vy|0]), code: r.code, phase: r.phase, host: host(r)?.id, quick: r.quick, no: r.no, goal: r.goal, msg: r.msg, won: r.phase === 'over' && r.won, count: r.t < 0 ? Math.ceil(-r.t*2) : 0, ev: r.ev.splice(0),
         plats: platsAt(r.map, r.t),
-        ps: list(r).map(p => [p.id, p.name, p.color, p.x, p.y, p.alive, p.heavy, p.grit, p.score, p.team, isVerified(p.acc), p.bot ? 0 : levelOf(p.xp), p.charge ? [p.aim, p.charge] : 0, p.hook ? [p.hook.x, p.hook.y] : 0, p.slam ? Math.ceil(p.cool/P.pace) : 0]) };
-      for (const ws of r.players.keys()) send(ws, msg);
+        ps: list(r).map(p => [p.id, p.name, p.color, p.x, p.y, p.alive, p.heavy, p.grit, p.score, p.team, isVerified(p.acc), p.bot ? 0 : levelOf(p.xp), p.charge ? [p.aim, p.charge] : 0, p.hook ? [p.hook.x, p.hook.y] : 0, p.slam ? Math.ceil(p.cool/P.pace) : 0, p.vx|0, p.vy|0]) };
+      const data = JSON.stringify(msg);
+      // a slow connection skips frames instead of falling further behind
+      for (const ws of r.players.keys()) if (ws.readyState === 1 && ws.bufferedAmount < 32768) ws.send(data);
     }
   }
 }, 8);

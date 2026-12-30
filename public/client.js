@@ -41,7 +41,7 @@ function beep(kind) {
   o.connect(v).connect(audio.destination); o.start(); o.stop(t + .15);
 }
 const profile = () => { if (!audio) { audio = new AudioContext(); loadSounds(); } music.play().catch(() => {}); $('error').textContent = ''; return { color: $('color').value, pass: $('pass').value, skin: prefs.skin, pick: +$('pick').value }; };
-$('create').onclick = () => send({ t: 'create', mode: $('mode').value, open: $('open').checked, map: customMap(), max: +$('max').value, title: $('title').value, ...profile() });
+$('create').onclick = () => send({ t: 'create', mode: $('mode').value, open: $('open').checked, map: customMap(), max: +$('max').value, title: $('title').value, ...profile(), pass: $('cpass').value });
 $('test').onclick = () => send({ t: 'create', test: true, mode: $('testmode').value, map: myMap(), ...profile() });
 const join = code => send({ t: 'join', code, ...profile() });
 $('join').onclick = () => join($('code').value);
@@ -94,13 +94,13 @@ ws.onmessage = e => {
     $('rooms').replaceChildren(...m.rooms.map(([code, n, max, locked, title, mode]) => {
       const row = document.createElement('tr');
       for (const text of [title, mode, code, `${n}/${max}`, locked ? 'Yes' : 'No']) row.insertCell().textContent = text;
-      row.insertCell().append(Object.assign(document.createElement('button'), { textContent: 'Join', onclick: () => join(code) }));
+      row.insertCell().append(Object.assign(document.createElement('button'), { textContent: 'Join', onclick: () => { if (locked) { const p = prompt('Room password'); if (p === null) return; $('pass').value = p; } join(code); } }));
       return row;
     }));
     if (!m.rooms.length) $('rooms').innerHTML = '<tr><td colspan="6">No public rooms right now. Create one below.</td></tr>';
   }
   if (m.t === 'state' && !$('game').hidden) {
-    state = m; new Set(m.ev).forEach(beep);
+    state = m; got = performance.now(); new Set(m.ev).forEach(beep);
     $('start').hidden = $('bot').hidden = !(m.phase === 'lobby' && m.host === me);
     $('goal').disabled = $('start').hidden; $('team').disabled = m.phase !== 'lobby' || !!m.quick; $('invite').hidden = !!m.quick;
     $('stop').hidden = m.phase === 'lobby' || m.host !== me;
@@ -110,7 +110,7 @@ ws.onmessage = e => {
   }
 };
 const parts = [];
-let pressAt = -1e9;
+let pressAt = -1e9, got = 0;
 function press(k, down) { if (k === 32 && down && !(bits & 32)) pressAt = performance.now(); const i = down ? bits | k : bits & ~k; if (i !== bits) send({ t: 'input', i: bits = i }); }
 function key(e, down) {
   const k = bitFor(e.code);
@@ -131,16 +131,19 @@ function box(c, x, y, w, h, fill) { c.fillStyle = fill; c.beginPath(); c.roundRe
 function draw(now) {
   requestAnimationFrame(draw);
   const dt = Math.min(50, now - then)/1000;
-  const ease = 1 - Math.exp(-Math.min(50, now - then) * .03); then = now;
+  const ease = 1 - Math.exp(-Math.min(50, now - then) * .05); then = now;
+  const age = Math.min(.1, (performance.now() - got)/1000);
   if (!state) return;
   g.clearRect(0, 0, 800, 500);
   drawPlats(g, state.plats);
-  for (const [x,y,vx,vy] of state.arrows) { const l = Math.hypot(vx, vy) || 1; g.beginPath(); g.moveTo(x, y); g.lineTo(x - vx/l*18, y - vy/l*18); g.lineWidth = 3; g.strokeStyle = state.mode === 'death' ? '#ff6b64' : '#eef3ff'; g.stroke(); }
+  for (const [x,y,vx,vy] of state.arrows) { const l = Math.hypot(vx, vy) || 1; g.beginPath(); g.moveTo(x, y); g.lineTo(x - vx/l*18, y - vy/l*18); g.lineWidth = 3; g.strokeStyle = g.fillStyle = state.mode === 'death' ? '#ff6b64' : '#eef3ff'; g.stroke(); g.beginPath(); g.moveTo(x + vx/l*7, y + vy/l*7); g.lineTo(x - vy/l*5, y + vx/l*5); g.lineTo(x + vy/l*5, y - vx/l*5); g.fill(); }
   g.textAlign = 'center'; g.font = '14px Nunito, sans-serif';
-  for (const [id, name, color, x, y, alive, heavy, grit, , team, verified, , bow, hook] of state.ps) {
+  for (const [id, name, color, x, y, alive, heavy, grit, , team, verified, , bow, hook, , vx, vy] of state.ps) {
     if (!alive) { const last = shown.get(id); if (last && state.phase !== 'lobby') burst(parts, last.x, last.y, TEAM[team-1] || color); shown.delete(id); continue; }
     const s = shown.get(id) || { x, y };
-    s.x += (x - s.x)*ease; s.y += (y - s.y)*ease; shown.set(id, s);
+    // aim where the ball is now, not where the last message left it
+    const tx = x + vx*age*.8, ty = y + vy*age*.8, far = Math.hypot(tx-s.x, ty-s.y) > 80;
+    s.x += (tx - s.x)*(far ? 1 : ease); s.y += (ty - s.y)*(far ? 1 : ease); shown.set(id, s);
     if (hook) { g.beginPath(); g.moveTo(hook[0], hook[1]); g.lineTo(s.x, s.y); g.lineWidth = 3; g.strokeStyle = '#ffb21e'; g.stroke(); }
     if (bow) { const c = Math.cos(bow[0]), n = Math.sin(bow[0]), far = 24 + 22*bow[1]; g.beginPath(); g.moveTo(s.x + c*19, s.y + n*19); g.lineTo(s.x + c*far, s.y + n*far); g.lineWidth = 3; g.strokeStyle = '#ffb21e'; g.stroke(); }
     drawPebble(g, s.x, s.y, TEAM[team-1] || color, skins.get(id));
