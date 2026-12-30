@@ -46,7 +46,7 @@ export function spawn(players, map) {
   players.forEach((p, k) => {
     const q = still[k % still.length];
     Object.assign(p, { x: q[0] + q[2]*(Math.floor(k/still.length)+.5)/per, y: q[1]-R-2, vx: 0, vy: 0,
-      alive: true, grit: 1, spent: false, heavy: false, ground: false, air: 1, input: 0 });
+      alive: true, grit: 1, spent: false, heavy: false, ground: false, air: 1, input: 0, charge: 0, hook: null, cool: 0 });
   });
 }
 
@@ -54,7 +54,7 @@ export function step(players, map, t, dt, ev) {
   const now = platsAt(map, t), before = platsAt(map, t - dt);
   const live = players.filter(p => p.alive);
   for (const p of live) {
-    const up = !!(p.input & 4), down = !!(p.input & 16), dir = !!(p.input & 2) - !!(p.input & 1), brace = !!(p.input & 8);
+    const up = !!(p.input & 4), down = !!(p.input & 16), dir = p.charge ? 0 : !!(p.input & 2) - !!(p.input & 1), brace = !!(p.input & 8);
     // an emptied meter stays off until the key is released
     if (!brace) p.spent = false; else if (p.grit <= 0) p.spent = true;
     p.heavy = brace && !p.spent;
@@ -99,3 +99,52 @@ export function step(players, map, t, dt, ev) {
 
 export const levelOf = xp => 1 + Math.floor(Math.sqrt((xp || 0) / 20));
 export const xpFor = level => 20 * (level - 1) ** 2;
+
+export const MODES = { classic: 'Classic', arrows: 'Arrows', death: 'Death arrows', grapple: 'Grapple' };
+// high beams so grapplers always have something to swing from
+export const withBeams = map => [...map, [150,110,90,12,0,1,0], [W-240,110,90,12,0,1,0]];
+export function abilities(players, arrows, map, mode, t, dt, ev) {
+  const live = players.filter(p => p.alive), plats = platsAt(map, t), bow = mode === 'arrows' || mode === 'death';
+  for (const p of live) {
+    const held = !!(p.input & 32);
+    p.cool = Math.max(0, (p.cool || 0) - dt);
+    if (bow && held && !p.cool) {
+      if (!p.charge) p.aim = p.vx < 0 ? Math.PI + .3 : -.3;
+      p.aim += (!!(p.input & 2) - !!(p.input & 1))*3.5*dt;
+      p.charge = Math.min(1, (p.charge || 0) + dt*1.4);
+    } else if (bow && p.charge) {
+      const v = 300 + 600*p.charge, c = Math.cos(p.aim), s = Math.sin(p.aim);
+      arrows.push({ x: p.x + c*20, y: p.y + s*20, vx: c*v, vy: s*v, by: p, life: 3 });
+      p.charge = 0; p.cool = .5; ev.push('jump');
+    }
+    if (p.y < R) { p.y = R; p.vy = Math.max(0, p.vy); } // ceiling: nobody leaves the top of the screen
+    if (mode !== 'grapple') continue;
+    if (!held) p.hook = null;
+    else if (!p.hook && !p.cool) {
+      let best = 300;
+      plats.forEach(([x,y,w,h,kill], n) => {
+        const hx = Math.max(x, Math.min(p.x, x+w)), hy = Math.max(y, Math.min(p.y, y+h)), d = Math.hypot(hx-p.x, hy-p.y);
+        if (!kill && hy < p.y-20 && d < best) { best = d; p.hook = { n, ox: hx-x, oy: hy-y, len: d }; }
+      });
+    }
+    const k = p.hook;
+    if (!k) continue;
+    k.x = plats[k.n][0] + k.ox; k.y = plats[k.n][1] + k.oy;
+    k.len = Math.max(40, Math.min(300, k.len + (!!(p.input & 16) - !!(p.input & 4))*120*dt));
+    const dx = p.x-k.x, dy = p.y-k.y, d = Math.hypot(dx, dy);
+    if (d > k.len) {
+      const nx = dx/d, ny = dy/d, out = Math.max(0, p.vx*nx + p.vy*ny);
+      p.x = k.x + nx*k.len; p.y = k.y + ny*k.len; p.vx -= out*nx; p.vy -= out*ny;
+    }
+    // a rival's touch cuts you loose
+    if (live.some(o => o !== p && (!p.team || o.team !== p.team) && Math.hypot(o.x-p.x, o.y-p.y) < 2*R+2)) { p.hook = null; p.cool = .8; }
+  }
+  for (let i = arrows.length-1; i >= 0; i--) {
+    const a = arrows[i];
+    a.vy += P.gravity*.5*dt; a.x += a.vx*dt; a.y += a.vy*dt; a.life -= dt;
+    const hit = live.find(p => p.alive && (p !== a.by || a.life < 2.7) && Math.hypot(p.x-a.x, p.y-a.y) < R+3);
+    if (hit && mode === 'death') { hit.alive = false; ev.push('out'); }
+    else if (hit) { const m = hit.heavy ? P.heavyMass : 1; hit.vx += a.vx*.45/m; hit.vy += (a.vy*.45 - 120)/m; ev.push('hit'); }
+    if (hit || a.life <= 0 || a.y > H+60 || plats.some(([x,y,w,h]) => a.x >= x && a.x <= x+w && a.y >= y && a.y <= y+h)) arrows.splice(i, 1);
+  }
+}

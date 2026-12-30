@@ -1,6 +1,6 @@
 import { customMap, myMap } from './editor.js';
 import { prefs, bitFor, drawPebble, connect, account } from './extras.js';
-import { ARENAS, levelOf, xpFor } from './sim.js';
+import { ARENAS, levelOf, xpFor, MODES } from './sim.js';
 const $ = id => document.getElementById(id), g = $('c').getContext('2d');
 const ws = new WebSocket(location.origin.replace('http', 'ws'));
 const send = m => ws.readyState === 1 && ws.send(JSON.stringify(m));
@@ -21,6 +21,8 @@ function note(text) {
   $('log').scrollTop = 1e6;
 }
 showXp(0);
+for (const id of ['qmode', 'mode', 'rmode']) $(id).append(...Object.entries(MODES).map(([v, n]) => new Option(n, v)));
+$('rmode').onchange = () => { send({ t: 'mode', mode: $('rmode').value }); $('rmode').blur(); };
 $('pick').append(new Option('Rotate all', -1), ...ARENAS.map((_, i) => new Option(`Map ${i+1}`, i)));
 const clips = {}, music = new Audio('/sounds/music.mp3');
 music.loop = true; music.volume = .35;
@@ -39,13 +41,14 @@ function beep(kind) {
   o.connect(v).connect(audio.destination); o.start(); o.stop(t + .15);
 }
 const profile = () => { if (!audio) { audio = new AudioContext(); loadSounds(); } music.play().catch(() => {}); $('error').textContent = ''; return { color: $('color').value, pass: $('pass').value, skin: prefs.skin, pick: +$('pick').value }; };
-$('create').onclick = () => send({ t: 'create', open: $('open').checked, map: customMap(), max: +$('max').value, title: $('title').value, ...profile() });
-$('test').onclick = () => send({ t: 'create', test: true, map: myMap(), ...profile() });
+$('create').onclick = () => send({ t: 'create', mode: $('mode').value, open: $('open').checked, map: customMap(), max: +$('max').value, title: $('title').value, ...profile() });
+$('test').onclick = () => send({ t: 'create', test: true, mode: $('mode').value, map: myMap(), ...profile() });
 const join = code => send({ t: 'join', code, ...profile() });
 $('join').onclick = () => join($('code').value);
 $('refresh').onclick = () => send({ t: 'list' });
-$('quick').onclick = () => send({ t: 'quick', ...profile() });
+$('quick').onclick = () => send({ t: 'quick', mode: $('qmode').value, ...profile() });
 $('start').onclick = () => send({ t: 'start' });
+$('stop').onclick = () => send({ t: 'stop' });
 $('bot').onclick = () => send({ t: 'bot' });
 for (const [id, on] of [['vadd', true], ['vdel', false]]) $(id).onclick = () => send({ t: 'verify', user: $('vname').value, on });
 $('invite').onclick = () => navigator.clipboard?.writeText(`${location.origin}/?room=${state.code}`).then(() => { $('invite').textContent = 'Link copied'; });
@@ -88,18 +91,21 @@ ws.onmessage = e => {
   if (m.t === 'chat') note(m.from ? `${m.from}${m.v ? ' ✔️' : ''}: ${m.text}` : m.text);
   if (m.gain) note(levelOf(m.xp) > levelOf(m.xp - m.gain) ? `+${m.gain} XP. You reached level ${levelOf(m.xp)}!` : `+${m.gain} XP`);
   if (m.t === 'rooms') {
-    $('rooms').replaceChildren(...m.rooms.map(([code, n, max, locked, title]) => {
+    $('rooms').replaceChildren(...m.rooms.map(([code, n, max, locked, title, mode]) => {
       const row = document.createElement('tr');
-      for (const text of [title, code, `${n}/${max}`, locked ? 'Yes' : 'No']) row.insertCell().textContent = text;
+      for (const text of [title, mode, code, `${n}/${max}`, locked ? 'Yes' : 'No']) row.insertCell().textContent = text;
       row.insertCell().append(Object.assign(document.createElement('button'), { textContent: 'Join', onclick: () => join(code) }));
       return row;
     }));
-    if (!m.rooms.length) $('rooms').innerHTML = '<tr><td colspan="5">No public rooms right now. Create one below.</td></tr>';
+    if (!m.rooms.length) $('rooms').innerHTML = '<tr><td colspan="6">No public rooms right now. Create one below.</td></tr>';
   }
   if (m.t === 'state' && !$('game').hidden) {
     state = m; new Set(m.ev).forEach(beep);
     $('start').hidden = $('bot').hidden = !(m.phase === 'lobby' && m.host === me);
     $('goal').disabled = $('start').hidden; $('team').disabled = m.phase !== 'lobby' || !!m.quick; $('invite').hidden = !!m.quick;
+    $('stop').hidden = m.phase === 'lobby' || m.host !== me;
+    $('goal').parentNode.hidden = !m.ps.some(p => p[9] > 0); $('rmode').disabled = $('start').hidden;
+    if (document.activeElement !== $('rmode')) $('rmode').value = m.mode;
     if (document.activeElement !== $('goal')) $('goal').value = m.goal;
   }
 };
@@ -126,11 +132,14 @@ function draw(now) {
   if (!state) return;
   g.clearRect(0, 0, 800, 500);
   for (const [x,y,w,h,kill] of state.plats) { box(g, x, y+5, w, h, '#03060c'); box(g, x, y, w, h, kill ? '#e0413a' : '#c8d3ea'); g.fillStyle = kill ? '#ff9a8f' : '#3f9c6d'; g.fillRect(x+2, y, w-4, 5); }
+  for (const [x,y,vx,vy] of state.arrows) { const l = Math.hypot(vx, vy) || 1; g.beginPath(); g.moveTo(x, y); g.lineTo(x - vx/l*18, y - vy/l*18); g.lineWidth = 3; g.strokeStyle = state.mode === 'death' ? '#ff6b64' : '#eef3ff'; g.stroke(); }
   g.textAlign = 'center'; g.font = '14px Nunito, sans-serif';
-  for (const [id, name, color, x, y, alive, heavy, grit, , team, verified] of state.ps) {
+  for (const [id, name, color, x, y, alive, heavy, grit, , team, verified, , bow, hook] of state.ps) {
     if (!alive) { shown.delete(id); continue; }
     const s = shown.get(id) || { x, y };
     s.x += (x - s.x)*ease; s.y += (y - s.y)*ease; shown.set(id, s);
+    if (hook) { g.beginPath(); g.moveTo(hook[0], hook[1]); g.lineTo(s.x, s.y); g.lineWidth = 3; g.strokeStyle = '#ffb21e'; g.stroke(); }
+    if (bow) { const c = Math.cos(bow[0]), n = Math.sin(bow[0]), far = 24 + 22*bow[1]; g.beginPath(); g.moveTo(s.x + c*19, s.y + n*19); g.lineTo(s.x + c*far, s.y + n*far); g.lineWidth = 3; g.strokeStyle = '#ffb21e'; g.stroke(); }
     drawPebble(g, s.x, s.y, TEAM[team-1] || color, skins.get(id));
     g.beginPath(); g.arc(s.x, s.y, heavy ? 14 : 16, 0, 7); g.lineWidth = heavy ? 5 : 2; g.strokeStyle = heavy ? '#fff' : '#0007'; g.stroke();
     g.fillStyle = id === me ? '#ffb21e' : '#eef3ff';
@@ -147,7 +156,7 @@ function draw(now) {
   });
   g.globalAlpha = 1; g.textAlign = 'right'; g.fillStyle = '#eef3ff';
   g.fillText(state.quick ? `Quick play, map ${state.no || 1}` : 'Room ' + state.code, 786, 24);
-  g.fillText(`First to ${state.goal}`, 786, 43);
+  g.fillText(MODES[state.mode] + (state.ps.some(p => p[9] > 0) ? `, first to ${state.goal}` : ''), 786, 43);
   g.textAlign = 'center'; g.font = `600 ${state.count ? 72 : 30}px Nunito, sans-serif`;
   g.fillText(state.count || state.msg || (state.phase !== 'lobby' ? '' : state.quick ? 'Match starting' : state.ps.length < 2 ? 'Add a bot or share the room code' : 'Waiting for the host to start'), 400, 110);
 }
