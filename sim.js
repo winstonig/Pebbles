@@ -248,6 +248,7 @@ export function football(b, players, map, dt, ev) {
   }
   if (b.y > 342 && (b.x < 40 || b.x > W-40)) return b.x < 40 ? 2 : 1;
   if (b.x < 20 || b.x > W-20) { b.vx = (b.x < 20 ? 1 : -1)*Math.abs(b.vx); b.x = Math.max(20, Math.min(W-20, b.x)); }
+  if (b.y > 540) Object.assign(b, { x: 400, y: 200, vx: 0, vy: 0 });
   if (b.y < 20) { b.y = 20; b.vy = Math.abs(b.vy); }
   return 0;
 }

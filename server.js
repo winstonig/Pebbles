@@ -69,8 +69,8 @@ function newRound(r) {
   const pool = r.quick && r.mode === 'classic' ? QUICK : MAPS[r.mode], n = r.pick >= 0 ? r.pick : r.round++; r.no = n % pool.length + 1; const base = r.custom || pool[n % pool.length]; r.map = r.custom && r.mode === 'grapple' ? withBeams(base) : base; r.arrows = []; r.t = -1.5; r.phase = 'play'; r.msg = '';
   list(r).forEach(p => p.alive = false); r.sides = sides(r); spawn(playing(r), base);
   r.goalBy = 0; r.ball = r.mode === 'football' ? { x: 400, y: 200, vx: 0, vy: 0 } : null;
-  const n = [0,0,0,0,0];
-  if (r.ball) playing(r).forEach((p, i) => { p.team ||= 1 + i % 2; p.x = p.team % 2 ? 250 - 40*n[p.team]++ : 550 + 40*n[p.team]++; p.y = 420; });
+  const seat = [0,0,0,0,0];
+  if (r.ball) playing(r).forEach((p, i) => { p.team ||= 1 + i % 2; if (r.custom) return; p.x = p.team % 2 ? 250 - 40*seat[p.team]++ : 550 + 40*seat[p.team]++; p.y = 420; });
 }
 function leave(ws) {
   const r = ws.room;
@@ -191,7 +191,7 @@ setInterval(() => {
         ps.forEach(p => p.bot && p.alive && think(p, ps, plats, r.mode, r.t, r.ball));
         r.t += DT*P.pace; if (r.t > 0) { step(ps, r.map, r.t, DT*P.pace, r.ev); abilities(ps, r.arrows, r.map, r.mode, r.t, DT*P.pace, r.ev); if (r.ball && r.phase === 'play') r.goalBy = football(r.ball, ps, r.map, DT*P.pace, r.ev); }
         const alive = ps.filter(p => p.alive);
-        if (r.phase === 'play' && (r.ball ? r.goalBy : new Set(alive.map(side)).size <= (r.sides > 1 ? 1 : 0))) {
+        if (r.phase === 'play' && (r.ball ? r.goalBy || !alive.length : new Set(alive.map(side)).size <= (r.sides > 1 ? 1 : 0))) {
           r.phase = 'over'; r.wait = 2.5; r.ev.push('win');
           const scorers = playing(r).filter(p => p.team === r.goalBy);
           const w = r.ball ? scorers.find(p => p.id === r.ball.by) || scorers[0] : alive[0];
@@ -208,7 +208,7 @@ setInterval(() => {
             }
             save();
           }
-          r.msg = w ? `${w.team ? TEAMS[w.team] + ' team' : w.name} takes the ${teams && w.score >= r.goal ? 'match' : 'round'}` : r.ball ? 'Goal!' : 'Everyone fell';
+          r.msg = w ? `${w.team ? TEAMS[w.team] + ' team' : w.name} takes the ${teams && w.score >= r.goal ? 'match' : 'round'}` : r.goalBy ? 'Goal!' : 'Everyone fell';
         } else if (r.phase === 'over' && (r.wait -= DT) <= 0) {
           if (playing(r).length < 2 || sides(r) < 2 || (teams && ps.some(p => p.score >= r.goal))) { r.phase = 'lobby'; r.wait = 4; } else newRound(r);
         }

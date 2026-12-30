@@ -88,7 +88,7 @@ ws.onmessage = e => {
   if (m.t === 'online') $('count').textContent = `${m.quick} in quick play, ${m.total} online`;
   if (m.t === 'error') $('error').textContent = m.text;
   if (m.t === 'kicked') { show(false); $('error').textContent = 'The host removed you from the room.'; }
-  if (m.t === 'joined') { skins.clear(); shown.clear(); me = m.id; state = null; show(true); $('log').replaceChildren(); $('team').value = 0; }
+  if (m.t === 'joined') { skins.clear(); shown.clear(); tape = []; clip = null; me = m.id; state = null; show(true); $('log').replaceChildren(); $('team').value = 0; }
   if (m.t === 'account' || m.t === 'xp') showXp(m.xp);
   if (m.t === 'chat') note(m.from ? `${m.from}${m.v ? ' ✔️' : ''}: ${m.text}` : m.text);
   if (m.gain) note(levelOf(m.xp) > levelOf(m.xp - m.gain) ? `+${m.gain} XP. You reached level ${levelOf(m.xp)}!` : `+${m.gain} XP`);
