@@ -173,6 +173,7 @@ setInterval(() => {
         if (r.phase === 'play' && new Set(alive.map(side)).size <= (r.sides > 1 ? 1 : 0)) {
           r.phase = 'over'; r.wait = 2.5; r.ev.push('win');
           const w = alive[0];
+          r.won = w?.id;
           if (w) playing(r).filter(p => side(p) === side(w)).forEach(p => p.score++);
           if (w) {
             const real = playing(r).filter(p => !p.bot).length > 1, done = teams && w.score >= r.goal;
@@ -191,7 +192,7 @@ setInterval(() => {
         }
       }
       if (ticks % 2) continue;
-      const msg = { t: 'state', mode: r.mode, arrows: r.arrows.map(a => [a.x|0, a.y|0, a.vx|0, a.vy|0]), code: r.code, phase: r.phase, host: host(r)?.id, quick: r.quick, no: r.no, goal: r.goal, msg: r.msg, count: r.t < 0 ? Math.ceil(-r.t*2) : 0, ev: r.ev.splice(0),
+      const msg = { t: 'state', mode: r.mode, arrows: r.arrows.map(a => [a.x|0, a.y|0, a.vx|0, a.vy|0]), code: r.code, phase: r.phase, host: host(r)?.id, quick: r.quick, no: r.no, goal: r.goal, msg: r.msg, won: r.phase === 'over' && r.won, count: r.t < 0 ? Math.ceil(-r.t*2) : 0, ev: r.ev.splice(0),
         plats: platsAt(r.map, r.t),
         ps: list(r).map(p => [p.id, p.name, p.color, p.x, p.y, p.alive, p.heavy, p.grit, p.score, p.team, isVerified(p.acc), p.bot ? 0 : levelOf(p.xp), p.charge ? [p.aim, p.charge] : 0, p.hook ? [p.hook.x, p.hook.y] : 0, p.slam ? Math.ceil(p.cool/P.pace) : 0]) };
       for (const ws of r.players.keys()) send(ws, msg);

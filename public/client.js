@@ -1,5 +1,5 @@
 import { customMap, myMap } from './editor.js';
-import { prefs, bitFor, drawPebble, drawPlats, connect, account } from './extras.js';
+import { prefs, bitFor, drawPebble, drawPlats, connect, account, burst, drawBits, drawRing } from './extras.js';
 import { MAPS, levelOf, xpFor, MODES, RANGE, hookTarget } from './sim.js';
 const $ = id => document.getElementById(id), g = $('c').getContext('2d');
 const ws = new WebSocket(location.origin.replace('http', 'ws'));
@@ -109,7 +109,9 @@ ws.onmessage = e => {
     if (document.activeElement !== $('goal')) $('goal').value = m.goal;
   }
 };
-function press(k, down) { const i = down ? bits | k : bits & ~k; if (i !== bits) send({ t: 'input', i: bits = i }); }
+const parts = [];
+let pressAt = -1e9;
+function press(k, down) { if (k === 32 && down && !(bits & 32)) pressAt = performance.now(); const i = down ? bits | k : bits & ~k; if (i !== bits) send({ t: 'input', i: bits = i }); }
 function key(e, down) {
   const k = bitFor(e.code);
   if ($('game').hidden || document.activeElement.matches('input,select')) return;
@@ -128,6 +130,7 @@ const TEAM = ['#e5484d', '#3b82f6', '#30a46c', '#f5b700'];
 function box(c, x, y, w, h, fill) { c.fillStyle = fill; c.beginPath(); c.roundRect(x, y, w, h, 1); c.fill(); }
 function draw(now) {
   requestAnimationFrame(draw);
+  const dt = Math.min(50, now - then)/1000;
   const ease = 1 - Math.exp(-Math.min(50, now - then) * .03); then = now;
   if (!state) return;
   g.clearRect(0, 0, 800, 500);
@@ -135,7 +138,7 @@ function draw(now) {
   for (const [x,y,vx,vy] of state.arrows) { const l = Math.hypot(vx, vy) || 1; g.beginPath(); g.moveTo(x, y); g.lineTo(x - vx/l*18, y - vy/l*18); g.lineWidth = 3; g.strokeStyle = state.mode === 'death' ? '#ff6b64' : '#eef3ff'; g.stroke(); }
   g.textAlign = 'center'; g.font = '14px Nunito, sans-serif';
   for (const [id, name, color, x, y, alive, heavy, grit, , team, verified, , bow, hook] of state.ps) {
-    if (!alive) { shown.delete(id); continue; }
+    if (!alive) { const last = shown.get(id); if (last && state.phase !== 'lobby') burst(parts, last.x, last.y, TEAM[team-1] || color); shown.delete(id); continue; }
     const s = shown.get(id) || { x, y };
     s.x += (x - s.x)*ease; s.y += (y - s.y)*ease; shown.set(id, s);
     if (hook) { g.beginPath(); g.moveTo(hook[0], hook[1]); g.lineTo(s.x, s.y); g.lineWidth = 3; g.strokeStyle = '#ffb21e'; g.stroke(); }
@@ -150,11 +153,11 @@ function draw(now) {
     }
     if (grit < 1) box(g, s.x - 16, s.y + 22, Math.max(1, 32*grit), 4, '#eef3ff');
   }
+  drawBits(g, parts, dt);
   const mine = state.ps.find(p => p[0] === me), at = shown.get(me);
   if (state.mode === 'grapple' && mine?.[5] && at) { // your grapple ring: solid when something is in reach
     const lock = mine[14], aim = !lock && hookTarget(state.plats, at.x, at.y);
-    g.beginPath(); g.arc(at.x, at.y, RANGE, 0, 7); g.lineWidth = 2; g.setLineDash(aim ? [] : [8, 10]);
-    g.strokeStyle = lock ? '#ff6b64aa' : aim ? '#ffb21ecc' : '#ffffff55'; g.stroke(); g.setLineDash([]);
+    drawRing(g, at.x, at.y, RANGE, bits & 32, now - pressAt, mine[13], lock, aim);
     if (aim && !mine[13]) { g.beginPath(); g.arc(aim[1], aim[2], 5, 0, 7); g.fillStyle = '#ffb21e'; g.fill(); }
     if (lock) { g.textAlign = 'center'; g.fillStyle = '#ff6b64'; g.fillText(`Grapple locked ${lock}s`, at.x, at.y + 40); }
   }
@@ -166,7 +169,13 @@ function draw(now) {
   g.fillText(state.quick ? `Quick play, map ${state.no || 1}` : 'Room ' + state.code, 786, 24);
   g.fillText(MODES[state.mode] + (state.ps.some(p => p[9] > 0) ? `, first to ${state.goal}` : ''), 786, 43);
   g.textAlign = 'center'; g.font = `600 ${state.count ? 72 : 30}px Nunito, sans-serif`;
-  g.fillText(state.count || state.msg || (state.phase !== 'lobby' ? '' : state.quick ? 'Match starting' : state.ps.length < 2 ? 'Add a bot or share the room code' : 'Waiting for the host to start'), 400, 110);
+  const won = state.won && state.ps.find(p => p[0] === state.won);
+  if (won) {
+    g.fillStyle = '#080e1bcc'; g.fillRect(230, 140, 340, 210);
+    drawPebble(g, 400, 205, TEAM[won[9]-1] || won[2], skins.get(won[0]), 2.8);
+    g.fillStyle = '#eef3ff'; g.fillText(won[1], 400, 290);
+    g.fillStyle = '#ffb21e'; g.fillText(state.msg.endsWith('match') ? 'wins the match!' : 'scores!', 400, 328);
+  } else g.fillText(state.count || state.msg || (state.phase !== 'lobby' ? '' : state.quick ? 'Match starting' : state.ps.length < 2 ? 'Add a bot or share the room code' : 'Waiting for the host to start'), 400, 110);
 }
 requestAnimationFrame(draw);
 

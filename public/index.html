@@ -79,14 +79,14 @@ input[type=number]{width:66px;padding:4px 6px}
   </div>
   <div id="maps" class="view" hidden>
     <h2>Map editor</h2>
-    <div class="row"><select id="kind" aria-label="Piece type"><option value="0">Solid</option><option value="1">Deadly</option><option value="2">Bouncy</option><option value="3">Ice</option></select><select id="grid" aria-label="Grid"><option value="10">Grid 10</option><option value="20">Grid 20</option><option value="50">Grid 50</option><option value="0">No grid</option></select><label><input id="sym" type="checkbox"> Mirror while drawing</label><label><input id="motion" type="checkbox" checked> Show motion</label><button id="undo">Undo</button><button id="redo">Redo</button></div>
+    <div class="row"><select id="kind" aria-label="Piece type"><option value="0">Solid</option><option value="1">Deadly</option><option value="2">Bouncy</option><option value="3">Ice</option></select><select id="grid" aria-label="Grid"><option value="10">Grid 10</option><option value="20">Grid 20</option><option value="50">Grid 50</option><option value="0">No grid</option></select><label><input id="sym" type="checkbox"> Mirror while drawing</label><label><input id="motion" type="checkbox" checked> Show motion</label><button id="try">▶ Play here</button><button id="undo">Undo</button><button id="redo">Redo</button></div>
     <canvas id="ed" width="800" height="500" tabindex="0"></canvas>
     <div class="row"><label>X <input id="px" type="number" step="1"></label><label>Y <input id="py" type="number" step="1"></label><label>Width <input id="pw" type="number" step="10"></label><label>Height <input id="ph" type="number" step="2"></label><label>Tilt <input id="tilt" type="number" step="5"></label><label>Swing <input id="swing" type="number" step="10"></label><label>Seconds <input id="period" type="number" step="1"></label></div>
     <div class="row"><button id="dup">Duplicate</button><button id="del">Delete</button><button id="mirror">Mirror all</button><button id="clear">Clear</button><span id="info"></span></div>
     <div class="row"><select id="template" aria-label="Start from a built-in map"></select><input id="mapname" maxlength="24" placeholder="Map name"><button id="save">Save</button><select id="slots" aria-label="Saved maps"></select><button id="drop">Delete save</button></div>
     <div class="row"><select id="testmode" aria-label="Test mode"></select><button id="test">Test with a bot</button><label><input id="usemap" type="checkbox"> Use in my rooms</label></div>
     <div class="row"><input id="mapcode" placeholder="Map code"><button id="export">Copy code</button><button id="import">Load code</button></div>
-    <div>Drag empty space to draw. Click a piece to move it; drag its corner square to resize or its top square to tilt. Arrow keys nudge, Delete removes, Ctrl+D copies, Ctrl+Z undoes. Circles show spawn spots.</div>
+    <div>Drag empty space to draw. Drag any of the 8 handles to resize, the top one to tilt. Shift+click or Shift+drag selects several. Pieces snap into line (hold Alt to stop that). Ctrl+C, V, D, A and Z work; arrows nudge; Delete removes. Play here tries the map in the mode picked below.</div>
   </div>
   <div id="accountview" class="view" hidden>
     <h2>Account</h2>

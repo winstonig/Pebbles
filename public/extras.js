@@ -102,3 +102,24 @@ export function drawPlats(g, plats) {
     g.restore();
   }
 }
+
+export function burst(list, x, y, color) {
+  x = Math.max(8, Math.min(792, x)); y = Math.max(8, Math.min(492, y));
+  for (let i = 0; i < 36; i++) { const a = Math.random()*7, v = 80 + Math.random()*300; list.push({ x, y, vx: Math.cos(a)*v, vy: Math.sin(a)*v - 140, life: .5 + Math.random()*.5, size: 3 + Math.random()*5, color: i % 4 ? color : '#fff' }); }
+}
+export function drawBits(g, list, dt) {
+  for (let i = list.length; i--;) {
+    const b = list[i];
+    if ((b.life -= dt) <= 0) { list.splice(i, 1); continue; }
+    b.vy += 700*dt; b.x += b.vx*dt; b.y += b.vy*dt;
+    g.globalAlpha = Math.min(1, b.life*2); g.fillStyle = b.color; g.fillRect(b.x, b.y, b.size, b.size);
+  }
+  g.globalAlpha = 1;
+}
+// shows when you press grapple, and while you can't grapple
+export function drawRing(g, x, y, r, pressed, since, hooked, locked, reach) {
+  const cant = locked || (pressed && !hooked && !reach);
+  if (!cant && !(since < 500)) return;
+  g.beginPath(); g.arc(x, y, r, 0, 7); g.lineWidth = 2; g.setLineDash(cant ? [6, 7] : []);
+  g.strokeStyle = cant ? '#ff6b64' : '#ffb21e'; g.stroke(); g.setLineDash([]);
+}

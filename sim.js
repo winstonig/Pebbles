@@ -130,21 +130,26 @@ export function abilities(players, arrows, map, mode, t, dt, ev) {
       if (found) { const [n, hx, hy, len] = found; p.hook = { n, ox: hx - plats[n][0], oy: hy - plats[n][1], len }; }
     }
     if (!p.cool) p.slam = false;
+    const near = live.filter(o => o !== p && (!p.team || o.team !== p.team) && Math.hypot(o.x-p.x, o.y-p.y) < 2*R+2), slam = near.some(o => o.heavy);
+    // a touch cuts you loose; a heavy one (even just after) locks the grapple for 6 seconds
+    if (near.length && (p.hook || (slam && held && p.cool && !p.slam))) { p.slam = slam; p.hook = null; p.cool = slam ? 6*P.pace : .8; }
     const k = p.hook;
     if (!k) continue;
+    const ox = k.x, oy = k.y;
     k.x = plats[k.n][0] + k.ox; k.y = plats[k.n][1] + k.oy;
-    k.len = Math.max(40, Math.min(RANGE, k.len + (!!(p.input & 16) - !!(p.input & 4))*150*dt));
+    const ax = ox === undefined ? 0 : (k.x-ox)/dt, ay = oy === undefined ? 0 : (k.y-oy)/dt;
+    k.len = Math.max(24, Math.min(RANGE, k.len + (!!(p.input & 16) - !!(p.input & 4))*90*dt));
     const dx = p.x-k.x, dy = p.y-k.y, d = Math.hypot(dx, dy) || 1, nx = dx/d, ny = dy/d;
-    // a springy, damped rope never snaps the ball back, so catches and swings stay smooth
-    const pull = (d - k.len)*220 + (p.vx*nx + p.vy*ny)*18;
-    if (d > k.len && pull > 0) { p.vx -= pull*nx*dt; p.vy -= pull*ny*dt; }
+    // firm rope: only the outward speed is removed, so swings keep their momentum without bouncing
+    if (d > k.len) {
+      const fix = Math.min(d-k.len, 240*dt), out = (p.vx-ax)*nx + (p.vy-ay)*ny;
+      p.x -= nx*fix; p.y -= ny*fix;
+      if (out > 0) { p.vx -= out*nx; p.vy -= out*ny; }
+    }
     const dir = !!(p.input & 2) - !!(p.input & 1);
     if (!p.ground && ny > 0) { p.vx += dir*ny*480*dt; p.vy -= dir*nx*480*dt; }
     const speed = Math.hypot(p.vx, p.vy);
     if (speed > 640) { p.vx *= 640/speed; p.vy *= 640/speed; }
-    // a rival's touch cuts you loose; a heavy one locks the grapple for 6 real seconds
-    const rivals = live.filter(o => o !== p && (!p.team || o.team !== p.team) && Math.hypot(o.x-p.x, o.y-p.y) < 2*R+2);
-    if (rivals.length) { p.slam = rivals.some(o => o.heavy); p.hook = null; p.cool = p.slam ? 6*P.pace : .8; }
   }
   for (let i = arrows.length-1; i >= 0; i--) {
     const a = arrows[i];
@@ -191,7 +196,7 @@ export const MAPS = {
   ].map(both),
 };
 
-export const RANGE = 210;
+export const RANGE = 70;
 export const spawnable = q => !q[4] && q[6] !== 1 && q[6] !== 2 && !q[7];
 // closest point on a (possibly tilted) piece, plus how deep and which way out if the point is inside
 export function nearest([x,y,w,h,,a=0], px, py) {
@@ -206,7 +211,7 @@ export function hookTarget(plats, px, py) {
   plats.forEach((pl, n) => {
     if (pl[4] === 1) return;
     const [x, y] = nearest(pl, px, py), d = Math.hypot(x-px, y-py), rank = d + (y < py-20 ? 0 : RANGE);
-    if (d > 36 && d <= RANGE && rank < score) { score = rank; best = [n, x, y, d]; }
+    if (d > R+2 && d <= RANGE && rank < score) { score = rank; best = [n, x, y, d]; }
   });
   return best;
 }
