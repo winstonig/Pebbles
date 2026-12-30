@@ -96,3 +96,6 @@ export function step(players, map, t, dt, ev) {
   }
   for (const p of left) if (p.y > H+40 || p.x < -40 || p.x > W+40) { p.alive = false; ev.push('out'); }
 }
+
+export const levelOf = xp => 1 + Math.floor(Math.sqrt((xp || 0) / 20));
+export const xpFor = level => 20 * (level - 1) ** 2;

@@ -3,7 +3,7 @@ import { auth, save, grant, isVerified, isOwner } from './accounts.js';
 import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { WebSocketServer } from 'ws';
-import { P, ARENAS, QUICK, step, spawn, platsAt } from './sim.js';
+import { P, ARENAS, QUICK, step, spawn, platsAt, levelOf } from './sim.js';
 
 const server = http.createServer(async (req, res) => {
   const sound = req.url.match(/^\/sounds\/(jump|hit|out|win|music)\.mp3$/);
@@ -17,7 +17,7 @@ const server = http.createServer(async (req, res) => {
 const wss = new WebSocketServer({ server, maxPayload: 4096 });
 const clean = m => Array.isArray(m) && m.length <= 40 && m.every(q => Array.isArray(q) && q.length === 7 && q.every(Number.isFinite) && q[2] >= 10 && q[3] >= 10 && q[5] > 0) && m.some(q => !q[4] && !q[6]) ? m : null;
 const rooms = new Map();
-const cleanSkin = s => Array.isArray(s) ? s.filter(l => Array.isArray(l) && l.length === 5 && [0,1,2].includes(l[0]) && l.slice(1,4).every(n => Number.isFinite(n) && Math.abs(n) <= 32) && /^#[0-9a-f]{6}$/i.test(l[4])).slice(0, 8) : [];
+const cleanSkin = s => Array.isArray(s) ? s.filter(l => Array.isArray(l) && (l.length === 5 || (l.length === 6 && Number.isFinite(l[5]) && Math.abs(l[5]) <= 180)) && [0,1,2,3,4,5].includes(l[0]) && l.slice(1,4).every(n => Number.isFinite(n) && Math.abs(n) <= 32) && /^#[0-9a-f]{6}$/i.test(l[4])).slice(0, 16) : [];
 let nextId = 1;
 const send = (ws, m) => ws.readyState === 1 && ws.send(JSON.stringify(m));
 const list = r => [...r.players.values()];
@@ -67,6 +67,7 @@ function join(ws, r, m) {
     color: /^#[0-9a-f]{6}$/i.test(m.color) ? m.color : '#ffb000' };
   r.players.set(ws, p); ws.room = r; ws.player = p;
   send(ws, { t: 'joined', id: p.id });
+  p.xp = (ws.account ? ws.account.xp : ws.xp) || 0; send(ws, { t: 'xp', xp: p.xp });
   for (const [other, q] of r.players) {
     send(ws, { t: 'skin', id: q.id, skin: q.skin });
     if (other !== ws) send(other, { t: 'skin', id: p.id, skin: p.skin });
@@ -87,11 +88,11 @@ wss.on('connection', ws => {
       auth(m).then(({ user, token, error }) => {
         if (error) return send(ws, { t: 'error', text: error });
         ws.account = user;
-        send(ws, { t: 'account', verified: isVerified(user), owner: isOwner(user), user: user.name, wins: user.wins, prefs: user.prefs, token });
+        send(ws, { t: 'account', verified: isVerified(user), owner: isOwner(user), user: user.name, wins: user.wins, xp: user.xp || 0, prefs: user.prefs, token });
       }).catch(e => console.warn('Login failed:', e.message));
       return;
     }
-    if (m.t === 'logout' && ws.account) { ws.account.token = null; ws.account = null; return save(); }
+    if (m.t === 'logout' && ws.account) { ws.account.token = null; ws.account = null; send(ws, { t: 'xp', xp: ws.xp || 0 }); return save(); }
     if (m.t === 'prefs' && ws.account) {
       const keys = {};
       for (const b of [1, 2, 4, 8, 16]) if (typeof m.prefs.keys?.[b] === 'string') keys[b] = m.prefs.keys[b].slice(0, 20);
@@ -165,8 +166,15 @@ setInterval(() => {
           r.phase = 'over'; r.wait = 2.5; r.ev.push('win');
           const w = alive[0];
           if (w) playing(r).filter(p => side(p) === side(w)).forEach(p => p.score++);
-          if (w && w.score >= r.goal && playing(r).filter(p => !p.bot).length > 1) {
-            for (const [sock, p] of r.players) if (side(p) === side(w) && sock.account) sock.account.wins++;
+          if (w) {
+            const real = playing(r).filter(p => !p.bot).length > 1, done = w.score >= r.goal;
+            // real opponents pay full XP, practice against bots pays a little
+            for (const [sock, p] of r.players) if (!p.bot && p.team >= 0 && side(p) === side(w)) {
+              const gain = (real ? 10 : 3) + (done ? (real ? 40 : 10) : 0), who = sock.account || sock;
+              if (done && real && sock.account) sock.account.wins++;
+              who.xp = p.xp = (who.xp || 0) + gain;
+              send(sock, { t: 'xp', xp: p.xp, gain });
+            }
             save();
           }
           r.msg = w ? `${w.team ? TEAMS[w.team] + ' team' : w.name} takes the ${w.score >= r.goal ? 'match' : 'round'}` : 'Everyone fell';
@@ -177,7 +185,7 @@ setInterval(() => {
       if (ticks % 2) continue;
       const msg = { t: 'state', code: r.code, phase: r.phase, host: host(r)?.id, quick: r.quick, no: r.no, goal: r.goal, msg: r.msg, count: r.t < 0 ? Math.ceil(-r.t*2) : 0, ev: r.ev.splice(0),
         plats: platsAt(r.map, r.t),
-        ps: list(r).map(p => [p.id, p.name, p.color, p.x, p.y, p.alive, p.heavy, p.grit, p.score, p.team, isVerified(p.acc)]) };
+        ps: list(r).map(p => [p.id, p.name, p.color, p.x, p.y, p.alive, p.heavy, p.grit, p.score, p.team, isVerified(p.acc), p.bot ? 0 : levelOf(p.xp)]) };
       for (const ws of r.players.keys()) send(ws, msg);
     }
   }

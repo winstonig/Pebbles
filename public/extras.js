@@ -7,36 +7,59 @@ const NAMES = { 1: 'Left', 2: 'Right', 4: 'Up', 8: 'Heavy', 16: 'Down' };
 const codes = b => prefs.keys[b] ? [prefs.keys[b]] : DEF[b];
 export const bitFor = code => +Object.keys(DEF).find(b => codes(b).includes(code)) || 0;
 
+const SHAPES = ['Dot', 'Square', 'Triangle', 'Ring', 'Star', 'Stripe'];
 export function drawPebble(g, x, y, color, layers = [], k = 1) {
   g.save(); g.translate(x, y); g.scale(k, k);
   g.beginPath(); g.arc(0, 0, 16, 0, 7); g.fillStyle = color; g.fill(); g.clip();
-  for (const [shape, dx, dy, s, c] of layers) {
-    g.fillStyle = c; g.beginPath();
-    if (shape === 0) g.arc(dx, dy, s/2, 0, 7);
-    else if (shape === 1) g.rect(dx-s/2, dy-s/2, s, s);
-    else { g.moveTo(dx, dy-s/2); g.lineTo(dx+s/2, dy+s/2); g.lineTo(dx-s/2, dy+s/2); }
-    g.fill();
+  for (const [shape, dx, dy, s, c, angle = 0] of layers) {
+    g.save(); g.translate(dx, dy); g.rotate(angle*Math.PI/180); g.fillStyle = g.strokeStyle = c; g.beginPath();
+    if (shape === 0 || shape === 3) g.arc(0, 0, s/2, 0, 7);
+    else if (shape === 1) g.rect(-s/2, -s/2, s, s);
+    else if (shape === 2) { g.moveTo(0, -s/2); g.lineTo(s/2, s/2); g.lineTo(-s/2, s/2); }
+    else if (shape === 4) for (let i = 0; i < 10; i++) { const d = i % 2 ? s/4 : s/2, t = i*Math.PI/5; g.lineTo(d*Math.sin(t), -d*Math.cos(t)); }
+    else g.rect(-s, -s/8, s*2, s/4);
+    if (shape === 3) { g.lineWidth = s/6; g.stroke(); } else g.fill();
+    g.restore();
   }
   g.restore();
 }
 
 let send = () => {};
+let sel = -1;
+const CTRL = ['shape', 'lx', 'ly', 'size', 'paint', 'angle'];
+const pick = () => CTRL.map(id => id === 'paint' ? $(id).value : +$(id).value);
+function choose(i) { sel = i; $('angle').value = 0; prefs.skin[i].forEach((v, n) => $(CTRL[n]).value = v); }
+function swap(i, j) { const a = prefs.skin; if (a[j]) { [a[i], a[j]] = [a[j], a[i]]; choose(j); } }
+function list() {
+  $('layers').replaceChildren(...prefs.skin.map((l, i) => {
+    const row = Object.assign(document.createElement('div'), { className: i === sel ? 'layer on' : 'layer' });
+    for (const [textContent, title, run] of [[`${i+1}. ${SHAPES[l[0]]}`, 'Edit layer', () => choose(i)], ['▲', 'Move up', () => swap(i, i+1)], ['▼', 'Move down', () => swap(i, i-1)], ['✕', 'Delete layer', () => { prefs.skin.splice(i, 1); sel = -1; }]])
+      row.append(Object.assign(document.createElement('button'), { textContent, title, onclick: () => { run(); title === 'Edit layer' ? render() : store(); } }));
+    return row;
+  }).reverse());
+}
 function render() {
   const g = $('skin').getContext('2d');
   g.clearRect(0, 0, 160, 160);
   drawPebble(g, 80, 80, $('color').value, prefs.skin, 4);
-  for (const b of document.querySelectorAll('[data-bit]'))
-    b.textContent = `${NAMES[b.dataset.bit]}: ${codes(b.dataset.bit).map(c => c.replace(/Key|Arrow/, '')).join(' or ')}`;
+  list();
+  const keys = b => codes(b).map(c => c.replace(/Key|Arrow/, '')).join(' or ');
+  for (const b of document.querySelectorAll('[data-bit]')) b.textContent = `${NAMES[b.dataset.bit]}: ${keys(b.dataset.bit)}`;
+  for (const k of document.querySelectorAll('[data-key]')) k.textContent = keys(k.dataset.key);
 }
 export function store() { write('prefs', prefs); send({ t: 'prefs', prefs }); render(); }
 $('skin').onclick = e => {
-  if (prefs.skin.length >= 8) return;
+  if (prefs.skin.length >= 16) return;
   const r = $('skin').getBoundingClientRect(), at = v => Math.round((v*160/r.width - 80)/4);
-  prefs.skin.push([+$('shape').value, at(e.clientX-r.left), at(e.clientY-r.top), +$('size').value, $('paint').value]);
+  $('lx').value = at(e.clientX-r.left); $('ly').value = at(e.clientY-r.top);
+  sel = prefs.skin.push(pick()) - 1;
   store();
 };
-$('unlayer').onclick = () => { prefs.skin.pop(); store(); };
-$('bare').onclick = () => { prefs.skin = []; store(); };
+$('bare').onclick = () => { prefs.skin = []; sel = -1; store(); };
+for (const id of CTRL) {
+  $(id).oninput = () => { if (prefs.skin[sel]) { prefs.skin[sel] = pick(); render(); } };
+  $(id).onchange = () => { if (prefs.skin[sel]) store(); };
+}
 $('color').addEventListener('input', render);
 let waiting;
 for (const b of document.querySelectorAll('[data-bit]')) b.onclick = () => {
@@ -61,6 +84,7 @@ $('logout').onclick = () => { send({ t: 'logout' }); write('session', null); $('
 export function connect(s) { send = s; const saved = read('session'); if (saved) send({ t: 'auth', ...saved }); }
 export function account(m) {
   if (m.token) write('session', { user: m.user, token: m.token });
+  sel = -1;
   if (m.prefs) { Object.assign(prefs, m.prefs); write('prefs', prefs); } else send({ t: 'prefs', prefs });
   $('admin').hidden = !m.owner;
   signedIn(`Signed in as ${m.user}${m.verified ? ' ✔️' : ''}. Match wins: ${m.wins}`);

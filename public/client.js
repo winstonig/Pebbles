@@ -1,6 +1,6 @@
 import { customMap, myMap } from './editor.js';
 import { prefs, bitFor, drawPebble, connect, account } from './extras.js';
-import { ARENAS } from './sim.js';
+import { ARENAS, levelOf, xpFor } from './sim.js';
 const $ = id => document.getElementById(id), g = $('c').getContext('2d');
 const ws = new WebSocket(location.origin.replace('http', 'ws'));
 const send = m => ws.readyState === 1 && ws.send(JSON.stringify(m));
@@ -9,6 +9,18 @@ const shown = new Map(), skins = new Map();
 ws.onopen = () => connect(send);
 try { $('color').value = localStorage.getItem('color') || $('color').value; } catch {}
 $('color').onchange = () => { try { localStorage.setItem('color', $('color').value); } catch {} };
+$('color').dispatchEvent(new Event('input'));
+function showXp(xp) {
+  const level = levelOf(xp), base = xpFor(level), next = xpFor(level + 1);
+  $('level').textContent = `Level ${level}`; $('xpbar').max = next - base; $('xpbar').value = xp - base;
+  $('xptext').textContent = `${next - xp} XP to level ${level + 1}`;
+}
+function note(text) {
+  $('log').append(Object.assign(document.createElement('div'), { textContent: text }));
+  while ($('log').children.length > 50) $('log').firstChild.remove();
+  $('log').scrollTop = 1e6;
+}
+showXp(0);
 $('pick').append(new Option('Rotate all', -1), ...ARENAS.map((_, i) => new Option(`Map ${i+1}`, i)));
 const clips = {}, music = new Audio('/sounds/music.mp3');
 music.loop = true; music.volume = .35;
@@ -72,11 +84,9 @@ ws.onmessage = e => {
   if (m.t === 'error') $('error').textContent = m.text;
   if (m.t === 'kicked') { show(false); $('error').textContent = 'The host removed you from the room.'; }
   if (m.t === 'joined') { skins.clear(); shown.clear(); me = m.id; state = null; show(true); $('log').replaceChildren(); $('team').value = 0; }
-  if (m.t === 'chat') {
-    $('log').append(Object.assign(document.createElement('div'), { textContent: m.from ? `${m.from}${m.v ? ' ✔️' : ''}: ${m.text}` : m.text }));
-    while ($('log').children.length > 50) $('log').firstChild.remove();
-    $('log').scrollTop = 1e6;
-  }
+  if (m.t === 'account' || m.t === 'xp') showXp(m.xp);
+  if (m.t === 'chat') note(m.from ? `${m.from}${m.v ? ' ✔️' : ''}: ${m.text}` : m.text);
+  if (m.gain) note(levelOf(m.xp) > levelOf(m.xp - m.gain) ? `+${m.gain} XP. You reached level ${levelOf(m.xp)}!` : `+${m.gain} XP`);
   if (m.t === 'rooms') {
     $('rooms').replaceChildren(...m.rooms.map(([code, n, max, locked, title]) => {
       const row = document.createElement('tr');
@@ -109,36 +119,36 @@ for (const b of $('touch').children) {
 }
 
 const TEAM = ['#e5484d', '#3b82f6', '#30a46c', '#f5b700'];
-function box(c, x, y, w, h, fill) { c.fillStyle = fill; c.beginPath(); c.roundRect(x, y, w, h, 4); c.fill(); }
+function box(c, x, y, w, h, fill) { c.fillStyle = fill; c.beginPath(); c.roundRect(x, y, w, h, 1); c.fill(); }
 function draw(now) {
   requestAnimationFrame(draw);
   const ease = 1 - Math.exp(-Math.min(50, now - then) * .03); then = now;
   if (!state) return;
   g.clearRect(0, 0, 800, 500);
-  for (const [x,y,w,h,kill] of state.plats) { box(g, x, y+5, w, h, '#14233b'); box(g, x, y, w, h, kill ? '#e0413a' : '#f8fbff'); g.fillStyle = kill ? '#ff9a8f' : '#3f9c6d'; g.fillRect(x+2, y, w-4, 5); }
-  g.textAlign = 'center'; g.font = '14px Barlow, sans-serif';
+  for (const [x,y,w,h,kill] of state.plats) { box(g, x, y+5, w, h, '#03060c'); box(g, x, y, w, h, kill ? '#e0413a' : '#c8d3ea'); g.fillStyle = kill ? '#ff9a8f' : '#3f9c6d'; g.fillRect(x+2, y, w-4, 5); }
+  g.textAlign = 'center'; g.font = '14px Nunito, sans-serif';
   for (const [id, name, color, x, y, alive, heavy, grit, , team, verified] of state.ps) {
     if (!alive) { shown.delete(id); continue; }
     const s = shown.get(id) || { x, y };
     s.x += (x - s.x)*ease; s.y += (y - s.y)*ease; shown.set(id, s);
     drawPebble(g, s.x, s.y, TEAM[team-1] || color, skins.get(id));
-    g.beginPath(); g.arc(s.x, s.y, heavy ? 14 : 16, 0, 7); g.lineWidth = heavy ? 5 : 2; g.strokeStyle = heavy ? '#14233b' : '#0007'; g.stroke();
-    g.fillStyle = id === me ? '#a33d00' : '#14233b';
+    g.beginPath(); g.arc(s.x, s.y, heavy ? 14 : 16, 0, 7); g.lineWidth = heavy ? 5 : 2; g.strokeStyle = heavy ? '#fff' : '#0007'; g.stroke();
+    g.fillStyle = id === me ? '#ffb21e' : '#eef3ff';
     g.fillText(name, s.x, s.y - 26);
     if (verified) {
       const bx = s.x + g.measureText(name).width/2 + 10;
       g.beginPath(); g.arc(bx, s.y - 31, 7, 0, 7); g.fillStyle = '#1d9bf0'; g.fill(); g.fillStyle = '#fff'; g.fillText('✓', bx, s.y - 26);
     }
-    if (grit < 1) box(g, s.x - 16, s.y + 22, Math.max(1, 32*grit), 4, '#14233b');
+    if (grit < 1) box(g, s.x - 16, s.y + 22, Math.max(1, 32*grit), 4, '#eef3ff');
   }
   g.textAlign = 'left';
-  [...state.ps].sort((a, b) => b[8] - a[8]).forEach(([, name, color, , , alive, , , score, team], n) => {
-    g.globalAlpha = alive ? 1 : .45; g.fillStyle = TEAM[team-1] || color; g.fillText('●', 14, 24 + n*19); g.fillStyle = '#14233b'; g.fillText(`${name}  ${score}`, 30, 24 + n*19);
+  [...state.ps].sort((a, b) => b[8] - a[8]).forEach(([, name, color, , , alive, , , score, team, , lv], n) => {
+    g.globalAlpha = alive ? 1 : .45; g.fillStyle = TEAM[team-1] || color; g.fillText('●', 14, 24 + n*19); g.fillStyle = '#eef3ff'; g.fillText(`${name}  ${score}${lv ? `   Lv ${lv}` : ''}`, 30, 24 + n*19);
   });
-  g.globalAlpha = 1; g.textAlign = 'right'; g.fillStyle = '#14233b';
+  g.globalAlpha = 1; g.textAlign = 'right'; g.fillStyle = '#eef3ff';
   g.fillText(state.quick ? `Quick play, map ${state.no || 1}` : 'Room ' + state.code, 786, 24);
   g.fillText(`First to ${state.goal}`, 786, 43);
-  g.textAlign = 'center'; g.font = `600 ${state.count ? 72 : 30}px Barlow, sans-serif`;
+  g.textAlign = 'center'; g.font = `600 ${state.count ? 72 : 30}px Nunito, sans-serif`;
   g.fillText(state.count || state.msg || (state.phase !== 'lobby' ? '' : state.quick ? 'Match starting' : state.ps.length < 2 ? 'Add a bot or share the room code' : 'Waiting for the host to start'), 400, 110);
 }
 requestAnimationFrame(draw);
