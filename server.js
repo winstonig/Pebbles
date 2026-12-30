@@ -3,7 +3,7 @@ import { auth, save, grant, isVerified, isOwner } from './accounts.js';
 import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { WebSocketServer } from 'ws';
-import { P, MAPS, QUICK, step, spawn, platsAt, levelOf, MODES, withBeams, abilities, spawnable } from './sim.js';
+import { P, MAPS, QUICK, step, spawn, platsAt, levelOf, MODES, withBeams, abilities, spawnable, football } from './sim.js';
 
 const server = http.createServer(async (req, res) => {
   const sound = req.url.match(/^\/sounds\/(jump|hit|out|win|music)\.mp3$/);
@@ -25,7 +25,7 @@ const TEAMS = ['', 'Red', 'Blue', 'Green', 'Yellow'];
 const side = p => p.team || -p.id;
 const playing = r => list(r).filter(p => p.team >= 0);
 const sides = r => new Set(playing(r).map(side)).size;
-const host = r => r.quick ? null : list(r).find(p => !p.bot);
+const host = r => r.quick ? null : list(r).find(p => p.id === r.boss) || list(r).find(p => !p.bot);
 const tell = (r, from, text, v) => { for (const ws of r.players.keys()) send(ws, { t: 'chat', from, text, v }); };
 const humans = r => list(r).filter(p => !p.bot);
 const bot = n => ({ id: nextId++, bot: true, team: 0, score: 0, alive: false, input: 0, name: `Bot ${n}`, color: '#b8b0d0' });
@@ -37,7 +37,18 @@ function fill(r) {
 }
 // bots: chase, but steer back early because momentum carries them
 const modeOf = m => Object.hasOwn(MODES, m) ? m : 'classic';
-function think(p, ps, plats, mode, t) {
+function think(p, ps, plats, mode, t, ball) {
+  if (ball) {
+    const goal = ball.x + (p.team === 2 ? 25 : -25);
+    p.input = (goal < p.x-8 ? 1 : goal > p.x+8 ? 2 : 0) | (ball.y < p.y-30 && Math.abs(ball.x-p.x) < 60 ? 4 : 0);
+    return;
+  }
+  if (mode === 'vtol') {
+    const foe = ps.find(o => o.alive && side(o) !== side(p)), a = p.ang || 0;
+    const want = Math.max(-.6, Math.min(.6, ((foe?.x ?? 400) - p.x - p.vx*.5)/200));
+    p.input = (a < want-.1 ? 2 : a > want+.1 ? 1 : 0) | (p.vy > (foe && foe.y < p.y ? -80 : 60) ? 4 : 0);
+    return;
+  }
   const gap = o => Math.hypot(o.x-p.x, o.y-p.y);
   const foe = ps.filter(o => o.alive && side(o) !== side(p)).sort((a, b) => gap(a)-gap(b))[0];
   const solid = plats.filter(q => q[4] !== 1);
@@ -57,6 +68,9 @@ function think(p, ps, plats, mode, t) {
 function newRound(r) {
   const pool = r.quick && r.mode === 'classic' ? QUICK : MAPS[r.mode], n = r.pick >= 0 ? r.pick : r.round++; r.no = n % pool.length + 1; const base = r.custom || pool[n % pool.length]; r.map = r.custom && r.mode === 'grapple' ? withBeams(base) : base; r.arrows = []; r.t = -1.5; r.phase = 'play'; r.msg = '';
   list(r).forEach(p => p.alive = false); r.sides = sides(r); spawn(playing(r), base);
+  r.goalBy = 0; r.ball = r.mode === 'football' ? { x: 400, y: 200, vx: 0, vy: 0 } : null;
+  const n = [0,0,0,0,0];
+  if (r.ball) playing(r).forEach((p, i) => { p.team ||= 1 + i % 2; p.x = p.team % 2 ? 250 - 40*n[p.team]++ : 550 + 40*n[p.team]++; p.y = 420; });
 }
 function leave(ws) {
   const r = ws.room;
@@ -124,6 +138,7 @@ wss.on('connection', ws => {
       const room = rooms.get(String(m.code).toUpperCase());
       if (!room || room.quick) send(ws, { t: 'error', text: 'No room has that code.' });
       else if (room.pass && room.pass !== String(m.pass || '')) send(ws, { t: 'error', text: 'Wrong password for that room.' });
+      else if (room.banned?.has(ws.account?.name || ws.guest)) send(ws, { t: 'error', text: 'You are banned from that room.' });
       else if (room.players.size >= room.max) send(ws, { t: 'error', text: 'That room is full.' });
       else if (room !== r) join(ws, room, m);
     } else if (m.t === 'list') {
@@ -132,17 +147,23 @@ wss.on('connection', ws => {
     else if (r && m.t === 'input') ws.player.input = m.i & 63;
     else if (r && m.t === 'chat') {
       const text = String(m.text || '').trim().slice(0, 120);
-      if (text.startsWith('/kick ') && ws.player === host(r)) {
-        const who = text.slice(6).trim().toLowerCase();
-        const hit = [...r.players].find(([, q]) => q !== ws.player && q.name.toLowerCase() === who);
-        if (hit) { r.players.delete(hit[0]); hit[0].room = null; send(hit[0], { t: 'kicked' }); tell(r, '', `${hit[1].name} was removed.`); }
+      const [, cmd, who = ''] = text.match(/^\/(kick|ban|host|lock)\b\s*(.*)$/) || [];
+      if (cmd && ws.player === host(r)) {
+        const hit = [...r.players].find(([, q]) => q !== ws.player && q.name.toLowerCase() === who.toLowerCase());
+        if (cmd === 'lock') { r.locked = !r.locked; tell(r, '', r.locked ? 'Teams are locked.' : 'Teams are unlocked.'); }
+        else if (hit && cmd === 'host') { if (!hit[1].bot) { r.boss = hit[1].id; tell(r, '', `${hit[1].name} is now the host.`); } }
+        else if (hit) {
+          if (cmd === 'ban') (r.banned ||= new Set()).add(hit[1].name);
+          r.players.delete(hit[0]); hit[0].room = null; send(hit[0], { t: 'kicked' }); tell(r, '', `${hit[1].name} was removed.`);
+        }
       } else if (text && Date.now() - (ws.said || 0) > 500) { ws.said = Date.now(); tell(r, ws.player.name, text, isVerified(ws.player.acc)); }
     } else if (r && !r.quick && m.t === 'stop' && ws.player === host(r)) {
       r.phase = 'lobby'; r.msg = ''; r.arrows = []; list(r).forEach(p => p.alive = false);
     } else if (r && !r.quick && r.phase === 'lobby') {
-      if (m.t === 'team') { ws.player.team = Math.max(-1, Math.min(4, m.n|0)); ws.player.alive = false; }
+      if (m.t === 'team' && (!r.locked || ws.player === host(r))) { ws.player.team = Math.max(-1, Math.min(4, m.n|0)); ws.player.alive = false; }
       if (ws.player !== host(r)) return;
-      if (m.t === 'mode') { r.mode = modeOf(m.mode); r.pick = -1; r.round = 0; r.map = r.custom || MAPS[r.mode][0]; }
+      if (m.t === 'map') { r.pick = Number.isInteger(m.n) && MAPS[r.mode][m.n] ? m.n : -1; r.custom = null; r.map = MAPS[r.mode][Math.max(0, r.pick)]; }
+      if (m.t === 'mode') { if (r.ball) { list(r).forEach(p => p.team > 0 && (p.team = 0)); r.ball = null; } r.mode = modeOf(m.mode); r.pick = -1; r.round = 0; r.map = r.custom || MAPS[r.mode][0]; }
       if (m.t === 'goal') r.goal = Math.max(1, Math.min(10, m.n|0));
       if (m.t === 'bot' && r.players.size < r.max) r.players.set({}, bot(r.players.size));
       if (m.t === 'start') {
@@ -167,12 +188,13 @@ setInterval(() => {
       if (r.phase !== 'lobby') {
         const ps = list(r), teams = playing(r).some(p => p.team > 0); // free for all never ends
         const plats = platsAt(r.map, r.t);
-        ps.forEach(p => p.bot && p.alive && think(p, ps, plats, r.mode, r.t));
-        r.t += DT*P.pace; if (r.t > 0) { step(ps, r.map, r.t, DT*P.pace, r.ev); abilities(ps, r.arrows, r.map, r.mode, r.t, DT*P.pace, r.ev); }
+        ps.forEach(p => p.bot && p.alive && think(p, ps, plats, r.mode, r.t, r.ball));
+        r.t += DT*P.pace; if (r.t > 0) { step(ps, r.map, r.t, DT*P.pace, r.ev); abilities(ps, r.arrows, r.map, r.mode, r.t, DT*P.pace, r.ev); if (r.ball && r.phase === 'play') r.goalBy = football(r.ball, ps, r.map, DT*P.pace, r.ev); }
         const alive = ps.filter(p => p.alive);
-        if (r.phase === 'play' && new Set(alive.map(side)).size <= (r.sides > 1 ? 1 : 0)) {
+        if (r.phase === 'play' && (r.ball ? r.goalBy : new Set(alive.map(side)).size <= (r.sides > 1 ? 1 : 0))) {
           r.phase = 'over'; r.wait = 2.5; r.ev.push('win');
-          const w = alive[0];
+          const scorers = playing(r).filter(p => p.team === r.goalBy);
+          const w = r.ball ? scorers.find(p => p.id === r.ball.by) || scorers[0] : alive[0];
           r.won = w?.id;
           if (w) playing(r).filter(p => side(p) === side(w)).forEach(p => p.score++);
           if (w) {
@@ -186,15 +208,15 @@ setInterval(() => {
             }
             save();
           }
-          r.msg = w ? `${w.team ? TEAMS[w.team] + ' team' : w.name} takes the ${teams && w.score >= r.goal ? 'match' : 'round'}` : 'Everyone fell';
+          r.msg = w ? `${w.team ? TEAMS[w.team] + ' team' : w.name} takes the ${teams && w.score >= r.goal ? 'match' : 'round'}` : r.ball ? 'Goal!' : 'Everyone fell';
         } else if (r.phase === 'over' && (r.wait -= DT) <= 0) {
           if (playing(r).length < 2 || sides(r) < 2 || (teams && ps.some(p => p.score >= r.goal))) { r.phase = 'lobby'; r.wait = 4; } else newRound(r);
         }
       }
       if (ticks % 2) continue;
-      const msg = { t: 'state', mode: r.mode, arrows: r.arrows.map(a => [a.x|0, a.y|0, a.vx|0, a.vy|0]), code: r.code, phase: r.phase, host: host(r)?.id, quick: r.quick, no: r.no, goal: r.goal, msg: r.msg, won: r.phase === 'over' && r.won, count: r.t < 0 ? Math.ceil(-r.t*2) : 0, ev: r.ev.splice(0),
+      const msg = { t: 'state', pick: r.pick, ball: r.ball && [r.ball.x|0, r.ball.y|0], mode: r.mode, arrows: r.arrows.map(a => [a.x|0, a.y|0, a.vx|0, a.vy|0]), code: r.code, phase: r.phase, host: host(r)?.id, quick: r.quick, no: r.no, goal: r.goal, msg: r.msg, won: r.phase === 'over' && r.won, count: r.t < 0 ? Math.ceil(-r.t*2) : 0, ev: r.ev.splice(0),
         plats: platsAt(r.map, r.t),
-        ps: list(r).map(p => [p.id, p.name, p.color, p.x, p.y, p.alive, p.heavy, p.grit, p.score, p.team, isVerified(p.acc), p.bot ? 0 : levelOf(p.xp), p.charge ? [p.aim, p.charge] : 0, p.hook ? [p.hook.x, p.hook.y] : 0, p.slam ? Math.ceil(p.cool/P.pace) : 0, p.vx|0, p.vy|0]) };
+        ps: list(r).map(p => [p.id, p.name, p.color, p.x, p.y, p.alive, p.heavy, p.grit, p.score, p.team, isVerified(p.acc), p.bot ? 0 : levelOf(p.xp), r.mode === 'vtol' ? [(p.ang || 0) - Math.PI/2, .4] : p.charge ? [p.aim, p.charge] : 0, p.hook ? [p.hook.x, p.hook.y] : 0, p.slam ? Math.ceil(p.cool/P.pace) : 0, p.vx|0, p.vy|0]) };
       const data = JSON.stringify(msg);
       // a slow connection skips frames instead of falling further behind
       for (const ws of r.players.keys()) if (ws.readyState === 1 && ws.bufferedAmount < 32768) ws.send(data);

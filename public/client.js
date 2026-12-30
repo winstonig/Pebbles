@@ -47,6 +47,8 @@ const join = code => send({ t: 'join', code, ...profile() });
 $('join').onclick = () => join($('code').value);
 $('refresh').onclick = () => send({ t: 'list' });
 $('quick').onclick = () => send({ t: 'quick', mode: $('qmode').value, ...profile() });
+$('rmap').onchange = () => { send({ t: 'map', n: +$('rmap').value }); $('rmap').blur(); };
+$('replay').onclick = () => { clip = tape.slice(); shown.clear(); };
 $('start').onclick = () => send({ t: 'start' });
 $('stop').onclick = () => send({ t: 'stop' });
 $('bot').onclick = () => send({ t: 'bot' });
@@ -100,17 +102,20 @@ ws.onmessage = e => {
     if (!m.rooms.length) $('rooms').innerHTML = '<tr><td colspan="6">No public rooms right now. Create one below.</td></tr>';
   }
   if (m.t === 'state' && !$('game').hidden) {
-    state = m; got = performance.now(); new Set(m.ev).forEach(beep);
+    state = clip?.length ? clip.shift() : m; got = performance.now(); tape.push(m); if (tape.length > 480) tape.shift(); new Set(m.ev).forEach(beep);
     $('start').hidden = $('bot').hidden = !(m.phase === 'lobby' && m.host === me);
     $('goal').disabled = $('start').hidden; $('team').disabled = m.phase !== 'lobby' || !!m.quick; $('invite').hidden = !!m.quick;
     $('stop').hidden = m.phase === 'lobby' || m.host !== me;
     $('goal').parentNode.hidden = !m.ps.some(p => p[9] > 0); $('rmode').disabled = $('start').hidden;
     if (document.activeElement !== $('rmode')) $('rmode').value = m.mode;
+    if ($('rmap').dataset.mode !== m.mode) { $('rmap').dataset.mode = m.mode; $('rmap').replaceChildren(new Option('Rotate all', -1), ...MAPS[m.mode].map((_, i) => new Option(`Map ${i+1}`, i))); }
+    $('rmap').disabled = $('start').hidden;
+    if (document.activeElement !== $('rmap')) $('rmap').value = m.pick ?? -1;
     if (document.activeElement !== $('goal')) $('goal').value = m.goal;
   }
 };
 const parts = [];
-let pressAt = -1e9, got = 0;
+let pressAt = -1e9, got = 0, tape = [], clip;
 function press(k, down) { if (k === 32 && down && !(bits & 32)) pressAt = performance.now(); const i = down ? bits | k : bits & ~k; if (i !== bits) send({ t: 'input', i: bits = i }); }
 function key(e, down) {
   const k = bitFor(e.code);
@@ -136,6 +141,7 @@ function draw(now) {
   if (!state) return;
   g.clearRect(0, 0, 800, 500);
   drawPlats(g, state.plats);
+  if (state.ball) { g.beginPath(); g.arc(state.ball[0], state.ball[1], 20, 0, 7); g.fillStyle = '#fff'; g.fill(); g.lineWidth = 4; g.strokeStyle = '#ffb21e'; g.stroke(); }
   for (const [x,y,vx,vy] of state.arrows) { const l = Math.hypot(vx, vy) || 1; g.beginPath(); g.moveTo(x, y); g.lineTo(x - vx/l*18, y - vy/l*18); g.lineWidth = 3; g.strokeStyle = g.fillStyle = state.mode === 'death' ? '#ff6b64' : '#eef3ff'; g.stroke(); g.beginPath(); g.moveTo(x + vx/l*7, y + vy/l*7); g.lineTo(x - vy/l*5, y + vx/l*5); g.lineTo(x + vy/l*5, y - vx/l*5); g.fill(); }
   g.textAlign = 'center'; g.font = '14px Nunito, sans-serif';
   for (const [id, name, color, x, y, alive, heavy, grit, , team, verified, , bow, hook, , vx, vy] of state.ps) {
@@ -172,6 +178,7 @@ function draw(now) {
   g.fillText(state.quick ? `Quick play, map ${state.no || 1}` : 'Room ' + state.code, 786, 24);
   g.fillText(MODES[state.mode] + (state.ps.some(p => p[9] > 0) ? `, first to ${state.goal}` : ''), 786, 43);
   g.textAlign = 'center'; g.font = `600 ${state.count ? 72 : 30}px Nunito, sans-serif`;
+  if (clip?.length) g.fillText('Replay', 400, 40);
   const won = state.won && state.ps.find(p => p[0] === state.won);
   if (won) {
     g.fillStyle = '#080e1bcc'; g.fillRect(230, 140, 340, 210);

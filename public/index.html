@@ -92,10 +92,10 @@ canvas{border:0;border-radius:10px;background:#161c27}
 <section id="game" hidden>
   <canvas id="c" width="800" height="500"></canvas>
   <div id="touch" class="row"><button data-k="1">◀</button><button data-k="2">▶</button><button data-k="4">▲</button><button data-k="16">▼</button><button data-k="8">Heavy</button><button data-k="32">Special</button></div>
-  <div class="row"><button id="start">Start match</button><button id="stop" hidden>End match</button><button id="bot">Add bot</button><button id="invite">Copy invite link</button><button id="gear">Controls</button><button id="full">Fullscreen</button><button id="mute">Mute sound</button><button id="leave">Leave</button></div>
-  <div class="row"><label>Mode <select id="rmode"></select></label><label>Team <select id="team"><option value="0">Free for all</option><option value="1">Red</option><option value="2">Blue</option><option value="3">Green</option><option value="4">Yellow</option><option value="-1">Spectate</option></select></label><label>Rounds to win <input id="goal" type="number" min="1" max="10" value="5"></label></div>
+  <div class="row"><button id="start">Start match</button><button id="stop" hidden>End match</button><button id="bot">Add bot</button><button id="invite">Copy invite link</button><button id="gear">Controls</button><button id="full">Fullscreen</button><button id="replay">Replay</button><button id="mute">Mute sound</button><button id="leave">Leave</button></div>
+  <div class="row"><label>Mode <select id="rmode"></select></label><label>Map <select id="rmap"></select></label><label>Team <select id="team"><option value="0">Free for all</option><option value="1">Red</option><option value="2">Blue</option><option value="3">Green</option><option value="4">Yellow</option><option value="-1">Spectate</option></select></label><label>Rounds to win <input id="goal" type="number" min="1" max="10" value="5"></label></div>
   <div id="log" aria-live="polite" style="max-height:110px;overflow:auto"></div>
-  <input id="say" maxlength="120" aria-label="Chat message" placeholder="Press Enter to chat">
+  <input id="say" maxlength="120" aria-label="Chat message" placeholder="Enter to chat. Host: /kick, /ban or /host name, /lock">
 </section>
 </div>
 <script type="module" src="/client.js"></script>

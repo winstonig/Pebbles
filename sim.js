@@ -46,7 +46,7 @@ export function spawn(players, map) {
   players.forEach((p, k) => {
     const q = spots[k % spots.length];
     Object.assign(p, { x: q[0] + q[2]*(Math.floor(k/spots.length)+.5)/per, y: q[1]-R-2, vx: 0, vy: 0,
-      alive: true, grit: 1, spent: false, heavy: false, ground: false, air: 1, input: 0, charge: 0, hook: null, cool: 0 });
+      alive: true, grit: 1, spent: false, heavy: false, ground: false, air: 1, input: 0, charge: 0, hook: null, cool: 0, ang: 0 });
   });
 }
 
@@ -54,7 +54,7 @@ export function step(players, map, t, dt, ev) {
   const now = platsAt(map, t), before = platsAt(map, t - dt);
   const live = players.filter(p => p.alive);
   for (const p of live) {
-    const up = !!(p.input & 4), down = !!(p.input & 16), dir = p.charge || (p.hook && !p.ground) ? 0 : !!(p.input & 2) - !!(p.input & 1), brace = !!(p.input & 8);
+    const up = !p.vtol && !!(p.input & 4), down = !!(p.input & 16), dir = p.vtol || p.charge || (p.hook && !p.ground) ? 0 : !!(p.input & 2) - !!(p.input & 1), brace = !!(p.input & 8);
     // an emptied meter stays off until the key is released
     if (!brace) p.spent = false; else if (p.grit <= 0) p.spent = true;
     p.heavy = brace && !p.spent;
@@ -105,7 +105,7 @@ export function step(players, map, t, dt, ev) {
 export const levelOf = xp => 1 + Math.floor(Math.sqrt((xp || 0) / 20));
 export const xpFor = level => 20 * (level - 1) ** 2;
 
-export const MODES = { classic: 'Classic', arrows: 'Arrows', death: 'Death arrows', grapple: 'Grapple' };
+export const MODES = { classic: 'Classic', arrows: 'Arrows', death: 'Death arrows', grapple: 'Grapple', vtol: 'VTOL', football: 'Football' };
 // high beams so grapplers always have something to swing from
 export const withBeams = map => [...map, [150,110,90,12,0,1,0], [W-240,110,90,12,0,1,0]];
 export function abilities(players, arrows, map, mode, t, dt, ev) {
@@ -123,6 +123,11 @@ export function abilities(players, arrows, map, mode, t, dt, ev) {
       p.charge = 0; p.cool = .5; ev.push('jump');
     }
     if (p.y < R) { p.y = R; p.vy = Math.max(0, p.vy); } // ceiling: nobody leaves the top of the screen
+    p.vtol = mode === 'vtol';
+    if (p.vtol) {
+      p.ang = (p.ang || 0) + (!!(p.input & 2) - !!(p.input & 1))*3.5*dt;
+      if (p.input & 4) { p.vx += Math.sin(p.ang)*1500*dt; p.vy = Math.max(-450, p.vy - Math.cos(p.ang)*1500*dt); }
+    }
     if (mode !== 'grapple') continue;
     if (!held) p.hook = null;
     else if (!p.hook && !p.cool) {
@@ -219,4 +224,30 @@ export function hookTarget(plats, px, py) {
 for (const list of Object.values(MAPS)) for (const m of list) {
   const base = Math.max(...m.map(q => q[1]));
   for (const q of m) { q[1] = Math.round(base - (base-q[1])*.72); if (q[3] > 30) q[3] = Math.round(q[3]*.72); }
+}
+MAPS.vtol = MAPS.classic;
+MAPS.football = [[[0,440,800,20], [0,330,80,12], [720,330,80,12]]];
+// moves the ball; returns the team that scored (1 attacks right, 2 attacks left)
+export function football(b, players, map, dt, ev) {
+  b.vy += P.gravity*.6*dt; b.x += b.vx*dt; b.y += b.vy*dt; b.vx *= 1 - .3*dt;
+  for (const pl of map) {
+    const [x, y] = nearest(pl, b.x, b.y), d = Math.hypot(b.x-x, b.y-y);
+    if (!d || d >= 20) continue;
+    const nx = (b.x-x)/d, ny = (b.y-y)/d, vn = b.vx*nx + b.vy*ny;
+    b.x += nx*(20-d); b.y += ny*(20-d);
+    if (vn < 0) { b.vx -= 1.7*vn*nx; b.vy -= 1.7*vn*ny; }
+  }
+  for (const p of players) {
+    if (!p.alive) continue;
+    p.x = Math.max(R, Math.min(W-R, p.x));
+    const d = Math.hypot(b.x-p.x, b.y-p.y);
+    if (!d || d >= R+20) continue;
+    const nx = (b.x-p.x)/d, ny = (b.y-p.y)/d, rel = (b.vx-p.vx)*nx + (b.vy-p.vy)*ny, j = rel*(p.heavy ? 2.2 : 1.7);
+    b.x += nx*(R+20-d); b.y += ny*(R+20-d); b.by = p.id;
+    if (rel < 0) { b.vx -= j*nx; b.vy -= j*ny; if (rel < -90) ev.push('hit'); }
+  }
+  if (b.y > 342 && (b.x < 40 || b.x > W-40)) return b.x < 40 ? 2 : 1;
+  if (b.x < 20 || b.x > W-20) { b.vx = (b.x < 20 ? 1 : -1)*Math.abs(b.vx); b.x = Math.max(20, Math.min(W-20, b.x)); }
+  if (b.y < 20) { b.y = 20; b.vy = Math.abs(b.vy); }
+  return 0;
 }
