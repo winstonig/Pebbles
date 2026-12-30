@@ -3,7 +3,7 @@ import { auth, save, grant, isVerified, isOwner } from './accounts.js';
 import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { WebSocketServer } from 'ws';
-import { P, ARENAS, QUICK, step, spawn, platsAt, levelOf, MODES, withBeams, abilities } from './sim.js';
+import { P, MAPS, QUICK, step, spawn, platsAt, levelOf, MODES, withBeams, abilities, spawnable } from './sim.js';
 
 const server = http.createServer(async (req, res) => {
   const sound = req.url.match(/^\/sounds\/(jump|hit|out|win|music)\.mp3$/);
@@ -15,7 +15,7 @@ const server = http.createServer(async (req, res) => {
   res.end(await readFile(new URL('public/' + file, import.meta.url)));
 });
 const wss = new WebSocketServer({ server, maxPayload: 4096 });
-const clean = m => Array.isArray(m) && m.length <= 40 && m.every(q => Array.isArray(q) && q.length === 7 && q.every(Number.isFinite) && q[2] >= 10 && q[3] >= 10 && q[5] > 0) && m.some(q => !q[4] && !q[6]) ? m : null;
+const clean = m => Array.isArray(m) && m.length <= 60 && m.every(q => Array.isArray(q) && (q.length === 7 || q.length === 8) && q.every(Number.isFinite) && q[2] >= 10 && q[3] >= 10 && q[5] > 0) && m.some(spawnable) ? m : null;
 const rooms = new Map();
 const cleanSkin = s => Array.isArray(s) ? s.filter(l => Array.isArray(l) && (l.length === 5 || (l.length === 6 && Number.isFinite(l[5]) && Math.abs(l[5]) <= 180)) && [0,1,2,3,4,5].includes(l[0]) && l.slice(1,4).every(n => Number.isFinite(n) && Math.abs(n) <= 32) && /^#[0-9a-f]{6}$/i.test(l[4])).slice(0, 16) : [];
 let nextId = 1;
@@ -40,7 +40,7 @@ const modeOf = m => Object.hasOwn(MODES, m) ? m : 'classic';
 function think(p, ps, plats, mode, t) {
   const gap = o => Math.hypot(o.x-p.x, o.y-p.y);
   const foe = ps.filter(o => o.alive && side(o) !== side(p)).sort((a, b) => gap(a)-gap(b))[0];
-  const solid = plats.filter(q => !q[4]);
+  const solid = plats.filter(q => q[4] !== 1);
   const floor = x => solid.some(([px,y,w]) => x > px+10 && x < px+w-10 && y >= p.y);
   let goal = foe ? foe.x : 400, jump = foe && foe.y < p.y-30, heavy = false;
   if (!floor(p.x) || !floor(p.x + p.vx*.5)) {
@@ -55,7 +55,7 @@ function think(p, ps, plats, mode, t) {
 }
 
 function newRound(r) {
-  const pool = r.quick ? QUICK : ARENAS; r.no = r.round % pool.length + 1; const base = r.custom || pool[r.round++ % pool.length]; r.map = r.mode === 'grapple' ? withBeams(base) : base; r.arrows = []; r.t = -1.5; r.phase = 'play'; r.msg = '';
+  const pool = r.quick && r.mode === 'classic' ? QUICK : MAPS[r.mode], n = r.pick >= 0 ? r.pick : r.round++; r.no = n % pool.length + 1; const base = r.custom || pool[n % pool.length]; r.map = r.custom && r.mode === 'grapple' ? withBeams(base) : base; r.arrows = []; r.t = -1.5; r.phase = 'play'; r.msg = '';
   list(r).forEach(p => p.alive = false); r.sides = sides(r); spawn(playing(r), base);
 }
 function leave(ws) {
@@ -109,15 +109,15 @@ wss.on('connection', ws => {
       const kind = modeOf(m.mode);
       if (r?.quick && r.mode === kind) return;
       let q = [...rooms.values()].find(x => x.quick && x.mode === kind && humans(x).length < 8);
-      if (!q) rooms.set((q = { code: 'QP' + nextId++, quick: true, mode: kind, arrows: [], open: false, pass: '', max: 8, goal: 3, players: new Map(), phase: 'lobby', wait: 2, map: QUICK[0], t: 0, round: Math.random()*100|0, msg: '', ev: [] }).code, q);
+      if (!q) rooms.set((q = { code: 'QP' + nextId++, quick: true, mode: kind, arrows: [], open: false, pass: '', max: 8, goal: 3, players: new Map(), phase: 'lobby', wait: 2, map: MAPS[kind][0], t: 0, round: Math.random()*100|0, msg: '', ev: [] }).code, q);
       join(ws, q, m); fill(q);
       return;
     }
     if (m.t === 'create') {
       let code; do code = Math.random().toString(36).slice(2, 6).toUpperCase(); while (code.length < 4 || rooms.has(code));
-      const custom = m.map ? clean(m.map) : (Number.isInteger(m.pick) && ARENAS[m.pick]) || null;
-      if (m.map && !custom) return send(ws, { t: 'error', text: 'Your map needs at least one solid platform.' });
-      const room = { code, mode: modeOf(m.mode), arrows: [], open: !!m.open, title: String(m.title || '').trim().slice(0, 24) || 'Open ledge', pass: String(m.pass || ''), max: Math.min(8, Math.max(2, m.max|0 || 8)), goal: 5, players: new Map(), phase: 'lobby', custom, map: custom || ARENAS[0], t: 0, round: 0, msg: '', ev: [] };
+      const custom = m.map ? clean(m.map) : null, kind = modeOf(m.mode), pick = !m.map && Number.isInteger(m.pick) && MAPS[kind][m.pick] ? m.pick : -1;
+      if (m.map && !custom) return send(ws, { t: 'error', text: 'Your map needs at least one flat, still, safe platform.' });
+      const room = { code, mode: modeOf(m.mode), arrows: [], open: !!m.open, title: String(m.title || '').trim().slice(0, 24) || 'Open ledge', pass: String(m.pass || ''), max: Math.min(8, Math.max(2, m.max|0 || 8)), goal: 5, players: new Map(), phase: 'lobby', custom, pick, map: custom || MAPS[kind][Math.max(0, pick)], t: 0, round: 0, msg: '', ev: [] };
       rooms.set(code, room); join(ws, room, m);
       if (m.test) { room.players.set({}, bot(1)); newRound(room); }
     } else if (m.t === 'join') {
@@ -142,7 +142,7 @@ wss.on('connection', ws => {
     } else if (r && !r.quick && r.phase === 'lobby') {
       if (m.t === 'team') { ws.player.team = Math.max(-1, Math.min(4, m.n|0)); ws.player.alive = false; }
       if (ws.player !== host(r)) return;
-      if (m.t === 'mode') r.mode = modeOf(m.mode);
+      if (m.t === 'mode') { r.mode = modeOf(m.mode); r.pick = -1; r.round = 0; r.map = r.custom || MAPS[r.mode][0]; }
       if (m.t === 'goal') r.goal = Math.max(1, Math.min(10, m.n|0));
       if (m.t === 'bot' && r.players.size < r.max) r.players.set({}, bot(r.players.size));
       if (m.t === 'start') {
@@ -193,7 +193,7 @@ setInterval(() => {
       if (ticks % 2) continue;
       const msg = { t: 'state', mode: r.mode, arrows: r.arrows.map(a => [a.x|0, a.y|0, a.vx|0, a.vy|0]), code: r.code, phase: r.phase, host: host(r)?.id, quick: r.quick, no: r.no, goal: r.goal, msg: r.msg, count: r.t < 0 ? Math.ceil(-r.t*2) : 0, ev: r.ev.splice(0),
         plats: platsAt(r.map, r.t),
-        ps: list(r).map(p => [p.id, p.name, p.color, p.x, p.y, p.alive, p.heavy, p.grit, p.score, p.team, isVerified(p.acc), p.bot ? 0 : levelOf(p.xp), p.charge ? [p.aim, p.charge] : 0, p.hook ? [p.hook.x, p.hook.y] : 0]) };
+        ps: list(r).map(p => [p.id, p.name, p.color, p.x, p.y, p.alive, p.heavy, p.grit, p.score, p.team, isVerified(p.acc), p.bot ? 0 : levelOf(p.xp), p.charge ? [p.aim, p.charge] : 0, p.hook ? [p.hook.x, p.hook.y] : 0, p.slam ? Math.ceil(p.cool/P.pace) : 0]) };
       for (const ws of r.players.keys()) send(ws, msg);
     }
   }

@@ -1,6 +1,6 @@
 import { customMap, myMap } from './editor.js';
-import { prefs, bitFor, drawPebble, connect, account } from './extras.js';
-import { ARENAS, levelOf, xpFor, MODES } from './sim.js';
+import { prefs, bitFor, drawPebble, drawPlats, connect, account } from './extras.js';
+import { MAPS, levelOf, xpFor, MODES, RANGE, hookTarget } from './sim.js';
 const $ = id => document.getElementById(id), g = $('c').getContext('2d');
 const ws = new WebSocket(location.origin.replace('http', 'ws'));
 const send = m => ws.readyState === 1 && ws.send(JSON.stringify(m));
@@ -21,9 +21,9 @@ function note(text) {
   $('log').scrollTop = 1e6;
 }
 showXp(0);
-for (const id of ['qmode', 'mode', 'rmode']) $(id).append(...Object.entries(MODES).map(([v, n]) => new Option(n, v)));
+for (const id of ['qmode', 'mode', 'rmode', 'testmode']) $(id).append(...Object.entries(MODES).map(([v, n]) => new Option(n, v)));
 $('rmode').onchange = () => { send({ t: 'mode', mode: $('rmode').value }); $('rmode').blur(); };
-$('pick').append(new Option('Rotate all', -1), ...ARENAS.map((_, i) => new Option(`Map ${i+1}`, i)));
+($('mode').onchange = () => $('pick').replaceChildren(new Option('Rotate all', -1), ...MAPS[$('mode').value].map((_, i) => new Option(`Map ${i+1}`, i))))();
 const clips = {}, music = new Audio('/sounds/music.mp3');
 music.loop = true; music.volume = .35;
 async function loadSounds() {
@@ -42,7 +42,7 @@ function beep(kind) {
 }
 const profile = () => { if (!audio) { audio = new AudioContext(); loadSounds(); } music.play().catch(() => {}); $('error').textContent = ''; return { color: $('color').value, pass: $('pass').value, skin: prefs.skin, pick: +$('pick').value }; };
 $('create').onclick = () => send({ t: 'create', mode: $('mode').value, open: $('open').checked, map: customMap(), max: +$('max').value, title: $('title').value, ...profile() });
-$('test').onclick = () => send({ t: 'create', test: true, mode: $('mode').value, map: myMap(), ...profile() });
+$('test').onclick = () => send({ t: 'create', test: true, mode: $('testmode').value, map: myMap(), ...profile() });
 const join = code => send({ t: 'join', code, ...profile() });
 $('join').onclick = () => join($('code').value);
 $('refresh').onclick = () => send({ t: 'list' });
@@ -131,7 +131,7 @@ function draw(now) {
   const ease = 1 - Math.exp(-Math.min(50, now - then) * .03); then = now;
   if (!state) return;
   g.clearRect(0, 0, 800, 500);
-  for (const [x,y,w,h,kill] of state.plats) { box(g, x, y+5, w, h, '#03060c'); box(g, x, y, w, h, kill ? '#e0413a' : '#c8d3ea'); g.fillStyle = kill ? '#ff9a8f' : '#3f9c6d'; g.fillRect(x+2, y, w-4, 5); }
+  drawPlats(g, state.plats);
   for (const [x,y,vx,vy] of state.arrows) { const l = Math.hypot(vx, vy) || 1; g.beginPath(); g.moveTo(x, y); g.lineTo(x - vx/l*18, y - vy/l*18); g.lineWidth = 3; g.strokeStyle = state.mode === 'death' ? '#ff6b64' : '#eef3ff'; g.stroke(); }
   g.textAlign = 'center'; g.font = '14px Nunito, sans-serif';
   for (const [id, name, color, x, y, alive, heavy, grit, , team, verified, , bow, hook] of state.ps) {
@@ -149,6 +149,14 @@ function draw(now) {
       g.beginPath(); g.arc(bx, s.y - 31, 7, 0, 7); g.fillStyle = '#1d9bf0'; g.fill(); g.fillStyle = '#fff'; g.fillText('✓', bx, s.y - 26);
     }
     if (grit < 1) box(g, s.x - 16, s.y + 22, Math.max(1, 32*grit), 4, '#eef3ff');
+  }
+  const mine = state.ps.find(p => p[0] === me), at = shown.get(me);
+  if (state.mode === 'grapple' && mine?.[5] && at) { // your grapple ring: solid when something is in reach
+    const lock = mine[14], aim = !lock && hookTarget(state.plats, at.x, at.y);
+    g.beginPath(); g.arc(at.x, at.y, RANGE, 0, 7); g.lineWidth = 2; g.setLineDash(aim ? [] : [8, 10]);
+    g.strokeStyle = lock ? '#ff6b64aa' : aim ? '#ffb21ecc' : '#ffffff55'; g.stroke(); g.setLineDash([]);
+    if (aim && !mine[13]) { g.beginPath(); g.arc(aim[1], aim[2], 5, 0, 7); g.fillStyle = '#ffb21e'; g.fill(); }
+    if (lock) { g.textAlign = 'center'; g.fillStyle = '#ff6b64'; g.fillText(`Grapple locked ${lock}s`, at.x, at.y + 40); }
   }
   g.textAlign = 'left';
   [...state.ps].sort((a, b) => b[8] - a[8]).forEach(([, name, color, , , alive, , , score, team, , lv], n) => {

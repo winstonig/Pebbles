@@ -91,3 +91,14 @@ export function account(m) {
   $('pw').value = ''; $('error').textContent = ''; render();
 }
 render();
+
+// solid, deadly, bouncy, ice
+export function drawPlats(g, plats) {
+  for (const [x,y,w,h,kind=0,a=0] of plats) {
+    g.save(); g.translate(x+w/2, y+h/2); g.rotate(a*Math.PI/180);
+    g.fillStyle = '#03060c'; g.fillRect(-w/2, -h/2+5, w, h);
+    g.fillStyle = ['#c8d3ea', '#e0413a', '#b86bff', '#9fe3ff'][kind]; g.fillRect(-w/2, -h/2, w, h);
+    g.fillStyle = ['#3f9c6d', '#ff9a8f', '#efd4ff', '#ffffff'][kind]; g.fillRect(-w/2, -h/2, w, Math.min(5, h));
+    g.restore();
+  }
+}

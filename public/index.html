@@ -33,6 +33,7 @@ summary{cursor:pointer;margin-bottom:8px}
 canvas{max-width:100%;background:#080e1b;border:1px solid var(--line);touch-action:none}#c,#ed{width:100%;display:block}canvas:fullscreen{object-fit:contain;border:0}
 #touch button{flex:1;padding:16px;touch-action:none;user-select:none}@media(pointer:fine){#touch{display:none}}
 @media(max-width:640px){#menu{grid-template-columns:1fr}nav{display:flex;flex-wrap:wrap}#menu>.view{grid-column:1;grid-row:2}.skinner{grid-template-columns:1fr}}
+input[type=number]{width:66px;padding:4px 6px}
 </style>
 <div id="frame">
 <header><h1>Ledgefall</h1><span id="level">Level 1</span><progress id="xpbar" max="20" value="0" aria-label="Progress to next level"></progress><span id="xptext"></span><span id="count">Connecting…</span></header>
@@ -40,7 +41,7 @@ canvas{max-width:100%;background:#080e1b;border:1px solid var(--line);touch-acti
 <section id="menu">
   <nav><button data-tab="play" class="on">Quick play</button><button data-tab="browser">Custom game</button><button data-tab="looks">Skins</button><button data-tab="tutorial">Tutorial</button><button data-tab="maps">Map editor</button><button data-tab="controls">Controls</button><button data-tab="accountview">Account</button></nav>
   <div id="play" class="view">
-    <div class="scene" aria-hidden="true"></div><h2>Knock them off</h2><div>Free for all across 100 maps. Every round you win is a point, and it keeps going.</div><div class="row"><label>Mode <select id="qmode"></select></label><button id="quick">Play</button></div>
+    <div class="scene" aria-hidden="true"></div><h2>Knock them off</h2><div>Free for all, on maps made for each mode. Every round you win is a point, and it keeps going.</div><div class="row"><label>Mode <select id="qmode"></select></label><button id="quick">Play</button></div>
   </div>
   <div id="browser" class="view" hidden>
     <h2>Custom game</h2>
@@ -68,7 +69,7 @@ canvas{max-width:100%;background:#080e1b;border:1px solid var(--line);touch-acti
       <dt>Knock-outs</dt><dd>Push rivals off the arena or into red ledges.</dd>
       <dt>Rounds</dt><dd>The last side standing scores a point. Free for all keeps going; team games are first to the round target.</dd>
       <dt>Arrows</dt><dd>Hold <kbd data-key="32"></kbd> to draw, turn your aim with left and right, release to fire. Arrows shove you; in Death arrows they knock you out.</dd>
-      <dt>Grapple</dt><dd>Hold <kbd data-key="32"></kbd> to hook a ledge above. Up and down change the rope length. A rival’s touch cuts you loose.</dd>
+      <dt>Grapple</dt><dd>Hold <kbd data-key="32"></kbd> to hook a ledge inside your ring. Left and right swing you, up and down change the rope. A rival’s touch cuts you loose, and a heavy one locks your grapple for 6 seconds.</dd>
       <dt>Levels</dt><dd>A round win earns 10 XP and a team match win adds 40. With only bots against you, that is 3 and 10. Log in to keep your level.</dd>
     </dl>
   </div>
@@ -77,9 +78,15 @@ canvas{max-width:100%;background:#080e1b;border:1px solid var(--line);touch-acti
     <div class="row"><button data-bit="1"></button><button data-bit="2"></button><button data-bit="4"></button><button data-bit="16"></button><button data-bit="8"></button><button data-bit="32"></button><button id="resetkeys">Reset</button></div>
   </div>
   <div id="maps" class="view" hidden>
-    <div class="row"><select id="tool" aria-label="Editor tool"><option value="platform">Add platform</option><option value="hazard">Add hazard</option><option value="mover">Add moving platform</option><option value="move">Move</option><option value="erase">Erase</option></select><button id="undo">Undo</button><button id="redo">Redo</button><button id="mirror">Mirror</button><button id="clear">Clear</button><button id="test">Test with a bot</button></div>
-    <canvas id="ed" width="800" height="500"></canvas>
-    <div class="row"><input id="mapcode" placeholder="Map code"><button id="export">Copy code</button><button id="import">Load code</button><label><input id="usemap" type="checkbox"> Use in my rooms</label></div>
+    <h2>Map editor</h2>
+    <div class="row"><select id="kind" aria-label="Piece type"><option value="0">Solid</option><option value="1">Deadly</option><option value="2">Bouncy</option><option value="3">Ice</option></select><select id="grid" aria-label="Grid"><option value="10">Grid 10</option><option value="20">Grid 20</option><option value="50">Grid 50</option><option value="0">No grid</option></select><label><input id="sym" type="checkbox"> Mirror while drawing</label><label><input id="motion" type="checkbox" checked> Show motion</label><button id="undo">Undo</button><button id="redo">Redo</button></div>
+    <canvas id="ed" width="800" height="500" tabindex="0"></canvas>
+    <div class="row"><label>X <input id="px" type="number" step="1"></label><label>Y <input id="py" type="number" step="1"></label><label>Width <input id="pw" type="number" step="10"></label><label>Height <input id="ph" type="number" step="2"></label><label>Tilt <input id="tilt" type="number" step="5"></label><label>Swing <input id="swing" type="number" step="10"></label><label>Seconds <input id="period" type="number" step="1"></label></div>
+    <div class="row"><button id="dup">Duplicate</button><button id="del">Delete</button><button id="mirror">Mirror all</button><button id="clear">Clear</button><span id="info"></span></div>
+    <div class="row"><select id="template" aria-label="Start from a built-in map"></select><input id="mapname" maxlength="24" placeholder="Map name"><button id="save">Save</button><select id="slots" aria-label="Saved maps"></select><button id="drop">Delete save</button></div>
+    <div class="row"><select id="testmode" aria-label="Test mode"></select><button id="test">Test with a bot</button><label><input id="usemap" type="checkbox"> Use in my rooms</label></div>
+    <div class="row"><input id="mapcode" placeholder="Map code"><button id="export">Copy code</button><button id="import">Load code</button></div>
+    <div>Drag empty space to draw. Click a piece to move it; drag its corner square to resize or its top square to tilt. Arrow keys nudge, Delete removes, Ctrl+D copies, Ctrl+Z undoes. Circles show spawn spots.</div>
   </div>
   <div id="accountview" class="view" hidden>
     <h2>Account</h2>

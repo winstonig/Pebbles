@@ -23,7 +23,7 @@ ARENAS.push(...[
   [[80,360,120,20],[260,430,140,20],[350,250,100,14]], [[60,300,150,18,60,5],[300,420,200,22]], [[120,420,560,22],[385,300,30,120],[150,260,130,14]],
   [[200,300,400,20],[50,420,130,20],[360,180,80,14]], [[70,380,300,20],[240,260,90,14,50,3]], [[170,450,60,14,0,1,1],[60,370,180,20],[320,300,160,18]],
   [[90,200,130,14],[90,400,130,14],[300,300,200,16]], [[20,440,100,18],[160,370,100,18],[300,300,200,18]], [[100,350,140,18],[360,420,80,18],[330,220,140,14,200,7]],
-].map(half => half.flatMap(q => { const [x,y,w,h,...r] = q; return 2*x+w === W ? [q] : [q, [W-x-w,y,w,h,...(r.length ? [-r[0], r[1], r[2] || 0] : [])]]; })));
+].map(both));
 // 100 quick play maps built from seeds in five mirrored layouts
 export const QUICK = Array.from({ length: 100 }, (_, i) => {
   let s = (i + 1) * 7919;
@@ -39,13 +39,13 @@ export const QUICK = Array.from({ length: 100 }, (_, i) => {
     () => [...pair(r(40, 90), low, r(180, 220)), mid(low - r(55, 70), r(200, 280)), ...pair(r(130, 220), top, r(90, 130))],
   ][i % 5]();
 });
-export const platsAt = (map, t) => map.map(([x,y,w,h,s=0,T=1,kill=0]) => [x + s*Math.sin(t*2*Math.PI/T), y, w, h, kill]);
+export const platsAt = (map, t) => map.map(([x,y,w,h,s=0,T=1,kill=0,a=0]) => [x + s*Math.sin(t*2*Math.PI/T), y, w, h, kill, a]);
 
 export function spawn(players, map) {
-  const still = map.filter(q => !q[4] && !q[6]), per = Math.ceil(players.length / still.length);
+  const still = map.filter(spawnable), roomy = still.filter(q => q[2] >= 60), spots = roomy.length ? roomy : still, per = Math.ceil(players.length / spots.length);
   players.forEach((p, k) => {
-    const q = still[k % still.length];
-    Object.assign(p, { x: q[0] + q[2]*(Math.floor(k/still.length)+.5)/per, y: q[1]-R-2, vx: 0, vy: 0,
+    const q = spots[k % spots.length];
+    Object.assign(p, { x: q[0] + q[2]*(Math.floor(k/spots.length)+.5)/per, y: q[1]-R-2, vx: 0, vy: 0,
       alive: true, grit: 1, spent: false, heavy: false, ground: false, air: 1, input: 0, charge: 0, hook: null, cool: 0 });
   });
 }
@@ -54,27 +54,32 @@ export function step(players, map, t, dt, ev) {
   const now = platsAt(map, t), before = platsAt(map, t - dt);
   const live = players.filter(p => p.alive);
   for (const p of live) {
-    const up = !!(p.input & 4), down = !!(p.input & 16), dir = p.charge ? 0 : !!(p.input & 2) - !!(p.input & 1), brace = !!(p.input & 8);
+    const up = !!(p.input & 4), down = !!(p.input & 16), dir = p.charge || (p.hook && !p.ground) ? 0 : !!(p.input & 2) - !!(p.input & 1), brace = !!(p.input & 8);
     // an emptied meter stays off until the key is released
     if (!brace) p.spent = false; else if (p.grit <= 0) p.spent = true;
     p.heavy = brace && !p.spent;
     p.grit = Math.max(0, Math.min(1, p.grit + (p.heavy ? -P.drain : P.refill)*dt));
-    if (dir && p.vx*dir < P.maxRun) p.vx += dir * (p.ground ? P.runAccel : P.airAccel) * (p.heavy ? P.heavyMove : 1) * dt;
-    p.vx *= 1 - (p.ground && !dir ? P.friction : P.drag)*dt;
+    if (dir && p.vx*dir < P.maxRun) p.vx += dir * (p.ground ? (p.ice ? 200 : P.runAccel) : P.airAccel) * (p.heavy ? P.heavyMove : 1) * dt;
+    p.vx *= 1 - (p.hook && !p.ground ? 0 : p.ground && !dir && !p.ice ? P.friction : P.drag)*dt;
     p.air = p.ground ? 0 : p.air + dt;
     if (up && p.air <= P.coyote) { p.vy = -P.jump * (p.heavy ? P.heavyJump : 1); p.air = 1; ev.push('jump'); }
-    p.vy = Math.min(P.maxFall, p.vy + (P.gravity + (down ? P.dive : 0))*dt);
-    p.x += p.vx*dt; p.y += p.vy*dt; p.ground = false;
-    now.forEach(([x,y,w,h,kill], n) => {
-      const dx = p.x - Math.max(x, Math.min(p.x, x+w)), dy = p.y - Math.max(y, Math.min(p.y, y+h));
-      const d = Math.hypot(dx, dy);
+    p.vy = Math.min(P.maxFall, p.vy + (P.gravity + (down && !p.hook ? P.dive : 0))*dt);
+    p.x += p.vx*dt; p.y += p.vy*dt; p.ground = false; p.ice = false;
+    now.forEach((pl, n) => {
+      const [x,,,,kill] = pl, [qx, qy, depth, ux, uy] = nearest(pl, p.x, p.y);
+      const dx = p.x-qx, dy = p.y-qy, d = Math.hypot(dx, dy);
       if (!p.alive || d >= R) return;
-      if (kill) { p.alive = false; ev.push('out'); return; }
-      const nx = d ? dx/d : 0, ny = d ? dy/d : -1, push = d ? R-d : p.y-y+R;
+      if (kill === 1) { p.alive = false; ev.push('out'); return; }
+      const inside = d < 1e-6, nx = inside ? ux : dx/d, ny = inside ? uy : dy/d, push = inside ? depth+R : R-d;
       p.x += nx*push; p.y += ny*push;
       const vn = p.vx*nx + p.vy*ny;
-      if (vn < 0) { const k = vn < -220 ? 1 + P.rebound : 1; p.vx -= k*vn*nx; p.vy -= k*vn*ny; }
-      if (ny < -.6) { p.ground = true; p.x += x - before[n][0]; }
+      if (vn < 0) {
+        // bouncy pieces throw you back out, never gently
+        const out = kill === 2 ? Math.max(420, -.9*vn) : vn < -220 ? -P.rebound*vn : 0;
+        p.vx += (out-vn)*nx; p.vy += (out-vn)*ny;
+        if (kill === 2) ev.push('jump');
+      }
+      if (ny < -.6 && kill !== 2) { p.ground = true; p.ice = kill === 3; p.x += x - before[n][0]; }
     });
   }
   const left = live.filter(p => p.alive);
@@ -121,23 +126,25 @@ export function abilities(players, arrows, map, mode, t, dt, ev) {
     if (mode !== 'grapple') continue;
     if (!held) p.hook = null;
     else if (!p.hook && !p.cool) {
-      let best = 300;
-      plats.forEach(([x,y,w,h,kill], n) => {
-        const hx = Math.max(x, Math.min(p.x, x+w)), hy = Math.max(y, Math.min(p.y, y+h)), d = Math.hypot(hx-p.x, hy-p.y);
-        if (!kill && hy < p.y-20 && d < best) { best = d; p.hook = { n, ox: hx-x, oy: hy-y, len: d }; }
-      });
+      const found = hookTarget(plats, p.x, p.y);
+      if (found) { const [n, hx, hy, len] = found; p.hook = { n, ox: hx - plats[n][0], oy: hy - plats[n][1], len }; }
     }
+    if (!p.cool) p.slam = false;
     const k = p.hook;
     if (!k) continue;
     k.x = plats[k.n][0] + k.ox; k.y = plats[k.n][1] + k.oy;
-    k.len = Math.max(40, Math.min(300, k.len + (!!(p.input & 16) - !!(p.input & 4))*120*dt));
-    const dx = p.x-k.x, dy = p.y-k.y, d = Math.hypot(dx, dy);
-    if (d > k.len) {
-      const nx = dx/d, ny = dy/d, out = Math.max(0, p.vx*nx + p.vy*ny);
-      p.x = k.x + nx*k.len; p.y = k.y + ny*k.len; p.vx -= out*nx; p.vy -= out*ny;
-    }
-    // a rival's touch cuts you loose
-    if (live.some(o => o !== p && (!p.team || o.team !== p.team) && Math.hypot(o.x-p.x, o.y-p.y) < 2*R+2)) { p.hook = null; p.cool = .8; }
+    k.len = Math.max(40, Math.min(RANGE, k.len + (!!(p.input & 16) - !!(p.input & 4))*150*dt));
+    const dx = p.x-k.x, dy = p.y-k.y, d = Math.hypot(dx, dy) || 1, nx = dx/d, ny = dy/d;
+    // a springy, damped rope never snaps the ball back, so catches and swings stay smooth
+    const pull = (d - k.len)*220 + (p.vx*nx + p.vy*ny)*18;
+    if (d > k.len && pull > 0) { p.vx -= pull*nx*dt; p.vy -= pull*ny*dt; }
+    const dir = !!(p.input & 2) - !!(p.input & 1);
+    if (!p.ground && ny > 0) { p.vx += dir*ny*480*dt; p.vy -= dir*nx*480*dt; }
+    const speed = Math.hypot(p.vx, p.vy);
+    if (speed > 640) { p.vx *= 640/speed; p.vy *= 640/speed; }
+    // a rival's touch cuts you loose; a heavy one locks the grapple for 6 real seconds
+    const rivals = live.filter(o => o !== p && (!p.team || o.team !== p.team) && Math.hypot(o.x-p.x, o.y-p.y) < 2*R+2);
+    if (rivals.length) { p.slam = rivals.some(o => o.heavy); p.hook = null; p.cool = p.slam ? 6*P.pace : .8; }
   }
   for (let i = arrows.length-1; i >= 0; i--) {
     const a = arrows[i];
@@ -145,6 +152,61 @@ export function abilities(players, arrows, map, mode, t, dt, ev) {
     const hit = live.find(p => p.alive && (p !== a.by || a.life < 2.7) && Math.hypot(p.x-a.x, p.y-a.y) < R+3);
     if (hit && mode === 'death') { hit.alive = false; ev.push('out'); }
     else if (hit) { const m = hit.heavy ? P.heavyMass : 1; hit.vx += a.vx*.45/m; hit.vy += (a.vy*.45 - 120)/m; ev.push('hit'); }
-    if (hit || a.life <= 0 || a.y > H+60 || plats.some(([x,y,w,h]) => a.x >= x && a.x <= x+w && a.y >= y && a.y <= y+h)) arrows.splice(i, 1);
+    if (hit || a.life <= 0 || a.y > H+60 || plats.some(pl => { const [x, y] = nearest(pl, a.x, a.y); return Math.hypot(a.x-x, a.y-y) < 3; })) arrows.splice(i, 1);
   }
+}
+
+function both(half) {
+  return half.flatMap(q => { const [x,y,w,h,...r] = q; return 2*x+w === W ? [q] : [q, [W-x-w,y,w,h,...(r.length ? [-r[0], r[1], r[2] || 0] : [])]]; });
+}
+// each mode has its own arenas (one half listed, then mirrored); narrow blocks are never spawn spots
+export const MAPS = {
+  classic: ARENAS,
+  // arrows: open edges to knock people off, a little cover
+  arrows: [
+    [[60,400,240,22],[180,340,16,60],[340,280,120,16],[90,250,120,14]],
+    [[50,430,190,20],[90,320,140,16],[50,200,110,16],[300,370,200,18],[340,230,120,14]],
+    [[80,350,70,130],[220,400,70,80],[365,300,70,180]],
+    [[80,420,640,22],[190,360,18,60],[110,300,130,14],[330,320,140,14],[340,200,120,14]],
+    [[60,390,200,20],[330,310,140,16,170,7],[110,260,110,14],[340,160,120,14]],
+    [[30,440,140,18],[170,370,110,16],[290,300,80,14],[340,440,120,18],[350,190,100,14]],
+  ].map(both),
+  // death arrows: one hit kills, so plenty to hide behind
+  death: [
+    [[40,430,720,20],[170,360,16,70],[392,360,16,70],[100,290,120,14],[300,300,80,14],[340,190,120,14]],
+    [[60,430,240,18],[120,340,140,14],[60,250,140,14],[340,340,120,14],[340,190,120,14]],
+    [[60,420,680,20],[240,290,14,80],[330,200,14,80],[393,290,14,80],[90,310,100,14],[150,210,100,14]],
+    [[60,380,80,120],[250,300,16,100],[330,420,140,18],[180,210,110,14],[340,310,120,14]],
+    [[60,420,220,20],[340,350,120,14],[392,210,16,100],[80,300,120,14],[200,200,100,14]],
+    [[40,440,260,20],[150,370,16,70],[90,320,140,14],[290,220,16,90],[340,250,120,14],[340,150,120,14]],
+  ].map(both),
+  // grapple: wide gaps, with small high blocks to swing from
+  grapple: [
+    [[40,420,130,20],[190,240,40,12],[380,200,40,12],[345,430,110,18]],
+    [[30,330,150,20],[220,190,40,12],[380,240,40,12],[345,440,110,16]],
+    [[50,430,140,18],[140,240,30,30],[270,200,30,30],[360,260,80,14],[340,430,120,16]],
+    [[40,400,150,20],[340,390,120,16,190,8],[190,230,40,12],[375,180,50,12]],
+    [[40,300,150,18],[200,470,400,16,0,1,1],[220,160,40,12],[380,240,40,12]],
+    [[70,440,110,16],[130,280,50,12],[260,250,50,12],[375,200,50,12],[340,350,120,14]],
+  ].map(both),
+};
+
+export const RANGE = 210;
+export const spawnable = q => !q[4] && q[6] !== 1 && q[6] !== 2 && !q[7];
+// closest point on a (possibly tilted) piece, plus how deep and which way out if the point is inside
+export function nearest([x,y,w,h,,a=0], px, py) {
+  const r = a*Math.PI/180, c = Math.cos(r), s = Math.sin(r), cx = x+w/2, cy = y+h/2;
+  const u = (px-cx)*c + (py-cy)*s, v = (py-cy)*c - (px-cx)*s;
+  const qu = Math.max(-w/2, Math.min(u, w/2)), qv = Math.max(-h/2, Math.min(v, h/2));
+  return [cx + qu*c - qv*s, cy + qu*s + qv*c, v + h/2, s, -c];
+}
+// what the grapple would grab from here: [piece, x, y, distance]; anything overhead wins
+export function hookTarget(plats, px, py) {
+  let best = null, score = Infinity;
+  plats.forEach((pl, n) => {
+    if (pl[4] === 1) return;
+    const [x, y] = nearest(pl, px, py), d = Math.hypot(x-px, y-py), rank = d + (y < py-20 ? 0 : RANGE);
+    if (d > 36 && d <= RANGE && rank < score) { score = rank; best = [n, x, y, d]; }
+  });
+  return best;
 }
