@@ -40,7 +40,11 @@ header,.view,#game{border:0;border-radius:14px;box-shadow:none}
 h1,h2,button,th,dt{font-family:Nunito,sans-serif;font-weight:700}h2{border:0;padding:0}
 button,input,select{border-radius:8px;box-shadow:none;border-color:transparent}
 canvas{border:0;border-radius:10px;background:#161c27}
+#bg{position:fixed;inset:0;width:100vw;height:100vh;max-width:none;object-fit:cover;opacity:.5;z-index:-1;background:none;pointer-events:none;border-radius:0}
+header,.view{background:#1a202be6}.view,#game{animation:in .25s ease-out}@keyframes in{from{opacity:0;transform:translateY(8px)}}#frame.wide{width:100%}
+button{transition:transform .08s,filter .15s}button:hover{filter:brightness(1.18)}
 </style>
+<canvas id="bg" width="800" height="500" aria-hidden="true"></canvas>
 <div id="frame">
 <header><h1>Ledgefall</h1><span id="level">Level 1</span><progress id="xpbar" max="20" value="0" aria-label="Progress to next level"></progress><span id="xptext"></span><span id="count">Connecting…</span></header>
 <div id="error" role="alert"></div>
@@ -73,13 +77,14 @@ canvas{border:0;border-radius:10px;background:#161c27}
   <div id="maps" class="view" hidden>
     <h2>Map editor</h2>
     <div class="row"><select id="kind" aria-label="Piece type"><option value="0">Solid</option><option value="1">Deadly</option><option value="2">Bouncy</option><option value="3">Ice</option></select><select id="grid" aria-label="Grid"><option value="10">Grid 10</option><option value="20">Grid 20</option><option value="50">Grid 50</option><option value="0">No grid</option></select><label><input id="sym" type="checkbox"> Mirror while drawing</label><label><input id="motion" type="checkbox" checked> Show motion</label><button id="try">▶ Play here</button><button id="undo">Undo</button><button id="redo">Redo</button></div>
+    <div class="row" id="stamps"></div>
     <canvas id="ed" width="800" height="500" tabindex="0"></canvas>
-    <div class="row"><label>X <input id="px" type="number" step="1"></label><label>Y <input id="py" type="number" step="1"></label><label>Width <input id="pw" type="number" step="10"></label><label>Height <input id="ph" type="number" step="2"></label><label>Tilt <input id="tilt" type="number" step="5"></label><label>Swing <input id="swing" type="number" step="10"></label><label>Seconds <input id="period" type="number" step="1"></label></div>
-    <div class="row"><button id="dup">Duplicate</button><button id="del">Delete</button><button id="mirror">Mirror all</button><button id="clear">Clear</button><span id="info"></span></div>
+    <div class="row"><label>X <input id="px" type="number" step="1"></label><label>Y <input id="py" type="number" step="1"></label><label>Width <input id="pw" type="number" step="10"></label><label>Height <input id="ph" type="number" step="2"></label><label>Tilt <input id="tilt" type="number" step="5"></label><label>Rise <input id="rise" type="number" step="10"></label><label>Spin <input id="spin" type="number" step="15"></label><label>Swing <input id="swing" type="number" step="10"></label><label>Seconds <input id="period" type="number" step="1"></label></div>
+    <div class="row"><button id="dup">Duplicate</button><button id="del">Delete</button><button id="mirror">Mirror all</button><button id="flip">Flip</button><button id="lineup">Line up tops</button><button id="dice">Random map</button><button id="big">Wider editor</button><button id="clear">Clear</button><span id="info"></span></div>
     <div class="row"><select id="template" aria-label="Start from a built-in map"></select><input id="mapname" maxlength="24" placeholder="Map name"><button id="save">Save</button><select id="slots" aria-label="Saved maps"></select><button id="drop">Delete save</button></div>
     <div class="row"><select id="testmode" aria-label="Test mode"></select><button id="test">Test with a bot</button><label><input id="usemap" type="checkbox"> Use in my rooms</label></div>
     <div class="row"><input id="mapcode" placeholder="Map code"><button id="export">Copy code</button><button id="import">Load code</button></div>
-    <div>Drag empty space to draw. Drag any of the 8 handles to resize, the top one to tilt. Shift+click or Shift+drag selects several. Pieces snap into line (hold Alt to stop that). Ctrl+C, V, D, A and Z work; arrows nudge; Delete removes. Play here tries the map in the mode picked below.</div>
+    <div>Drag empty space to draw. Drag any of the 8 handles to resize, the top one to tilt. Shift+click or Shift+drag selects several. Pieces snap into line (hold Alt to stop that). Ctrl+C, V, D, A and Z work; arrows nudge; Delete or right-click removes. Play here tries the map in the mode picked below.</div>
   </div>
   <div id="accountview" class="view" hidden>
     <h2>Account</h2>

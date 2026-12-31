@@ -1,9 +1,9 @@
-import { MAPS, MODES, W, H, RANGE, platsAt, spawn, spawnable, nearest, step, abilities, withBeams, hookTarget, P } from './sim.js';
+import { MAPS, MODES, W, H, RANGE, platsAt, spawn, spawnable, nearest, step, abilities, withBeams, hookTarget, P, QUICK, drive } from './sim.js';
 import { drawPlats, drawPebble, bitFor, prefs, burst, drawBits, drawRing } from './extras.js';
 const $ = id => document.getElementById(id), c = $('ed'), g = c.getContext('2d');
 const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch { return d; } };
-const full = ([x, y, w, h, s = 0, T = 4, kind = 0, tilt = 0]) => [x, y, w, h, s, T, kind, tilt];
+const full = ([x, y, w, h, s = 0, T = 4, kind = 0, tilt = 0, rise = 0, spin = 0]) => [x, y, w, h, s, T, kind, tilt, rise, spin];
 let map = read('map', []).map(full), sel = -1, drag = null, hover = null, past = [], future = [];
 let many = new Set(), clip = [], guides = [], run = null;
 const picked = () => map.filter((q, i) => i === sel || many.has(q));
@@ -13,8 +13,8 @@ export const myMap = () => map;
 export const customMap = () => $('usemap').checked && map.length ? map : null;
 const snap = v => { const s = +$('grid').value || 1; return Math.round(v/s)*s; };
 const at = e => { const r = c.getBoundingClientRect(); return [(e.clientX-r.left)*W/r.width, (e.clientY-r.top)*H/r.height]; };
-const FIELDS = { px: 0, py: 1, pw: 2, ph: 3, tilt: 7, swing: 4, period: 5 };
-const mirrored = ([x, y, w, h, s, T, kind, tilt]) => [W-x-w, y, w, h, -s, T, kind, -tilt];
+const FIELDS = { px: 0, py: 1, pw: 2, ph: 3, tilt: 7, swing: 4, period: 5, rise: 8, spin: 9 };
+const mirrored = ([x, y, w, h, s, T, kind, tilt, rise = 0, spin = 0]) => [W-x-w, y, w, h, -s, T, kind, -tilt, rise, -spin];
 const add = q => map.length < 60 ? map.push(q) - 1 : -1;
 function changed() {
   write('map', map);
@@ -43,7 +43,7 @@ function handles([x, y, w, h, , , , tilt]) {
 }
 const on = ([x, y], [a, b]) => Math.hypot(x-a, y-b) < 12;
 c.onpointerdown = e => {
-  if (run) return;
+  if (run || e.button) return;
   const [x, y] = at(e), q = map[sel];
   c.setPointerCapture(e.pointerId); c.focus();
   drag = { before: JSON.stringify(map), x0: x, y0: y };
@@ -84,7 +84,7 @@ c.onpointerup = c.onpointercancel = () => {
   const { type, box, before } = drag; drag = null; guides = [];
   if (type === 'box' && box) { const [bx, by, bw, bh] = box; many = new Set(map.filter(([x, y, w, h]) => x+w/2 >= bx && x+w/2 <= bx+bw && y+h/2 >= by && y+h/2 <= by+bh)); }
   if (type === 'draw' && box && box[2] >= 10) {
-    sel = add([...box, 0, 4, +$('kind').value, 0]);
+    sel = add([...box, 0, 4, +$('kind').value, 0, 0, 0]);
     if (sel >= 0 && $('sym').checked && 2*box[0]+box[2] !== W) add(mirrored(map[sel]));
   }
   remember(before);
@@ -126,7 +126,7 @@ $('export').onclick = () => { $('mapcode').value = JSON.stringify(map); navigato
 $('import').onclick = () => {
   try {
     const next = JSON.parse($('mapcode').value);
-    if (!Array.isArray(next) || next.length > 60 || !next.every(q => Array.isArray(q) && (q.length === 7 || q.length === 8) && q.every(Number.isFinite))) throw 0;
+    if (!Array.isArray(next) || next.length > 60 || !next.every(q => Array.isArray(q) && q.length >= 7 && q.length <= 10 && q.every(Number.isFinite))) throw 0;
     edit(() => { map = next.map(full); sel = -1; });
   } catch { $('error').textContent = 'That map code is not valid.'; }
 };
@@ -154,7 +154,7 @@ addEventListener('keydown', keys); addEventListener('keyup', keys);
 function play(now) {
   const mode = $('testmode').value, m = mode === 'grapple' ? withBeams(map) : map, dt = Math.min(.1, Math.max(0, now-run.last)/1000), d = P.pace/120;
   run.last = now;
-  for (run.acc += dt; run.acc >= 1/120; run.acc -= 1/120) { run.t += d; step(run.ps, m, run.t, d, []); abilities(run.ps, run.arrows, m, mode, run.t, d, []); }
+  for (run.acc += dt; run.acc >= 1/120; run.acc -= 1/120) { run.t += d; drive(run.ps[1], run.ps, m); step(run.ps, m, run.t, d, []); abilities(run.ps, run.arrows, m, mode, run.t, d, []); }
   const plats = platsAt(m, run.t), me = run.ps[0];
   g.clearRect(0, 0, W, H); drawPlats(g, plats);
   g.lineWidth = 3; g.strokeStyle = '#ffb21e';
@@ -170,6 +170,7 @@ function play(now) {
     if (p.hook) line(p.hook.x, p.hook.y, p.x, p.y);
     if (p.charge) line(p.x, p.y, p.x + Math.cos(p.aim)*40, p.y + Math.sin(p.aim)*40);
     drawPebble(g, p.x, p.y, p.color, p.skin);
+    g.fillStyle = '#ffb21e'; if (p.grip < 1) g.fillRect(p.x-16, p.y+22, 32*p.grip, 4);
     if (p.heavy) { g.beginPath(); g.arc(p.x, p.y, 14, 0, 7); g.lineWidth = 5; g.strokeStyle = '#fff'; g.stroke(); }
   });
   if (mode === 'grapple' && me.alive) drawRing(g, me.x, me.y, RANGE, me.input & 32, now-run.pressAt, me.hook, me.slam && me.cool, hookTarget(plats, me.x, me.y));
@@ -200,6 +201,31 @@ function frame(now) {
   }
   if (hover && $('testmode').value === 'grapple') ring(hover[0], hover[1], RANGE, '#ffffff55');
 }
+const STAMPS = { Platform: [0,0,200,20], Wall: [0,0,24,140], Ramp: [0,0,180,18,0,4,0,25], Bouncer: [0,0,90,16,0,4,2], Spikes: [0,0,120,14,0,4,1], Slider: [0,0,130,18,120,5], Lift: [0,0,120,18,0,5,0,0,90], Spinner: [0,0,170,14,0,4,0,0,0,60] };
+$('stamps').append(...Object.entries(STAMPS).map(([name, s]) => Object.assign(document.createElement('button'), { textContent: `+ ${name}`, onclick: () => edit(() => { const q = full(s); q[0] = snap(W/2 - q[2]/2); q[1] = snap(H/2 - q[3]/2); unpick(); sel = add(q); }) })));
+$('flip').onclick = () => edit(() => { const s = picked(), mid = (Math.min(...s.map(q => q[0])) + Math.max(...s.map(q => q[0]+q[2])))/2; for (const q of s) { q[0] = 2*mid - q[0] - q[2]; q[4] *= -1; q[7] *= -1; q[9] *= -1; } });
+$('lineup').onclick = () => edit(() => { const s = picked(), y = Math.min(...s.map(q => q[1])); for (const q of s) q[1] = y; });
+$('dice').onclick = () => edit(() => { map = QUICK[Math.random()*QUICK.length | 0].map(full); unpick(); });
+$('big').onclick = () => $('frame').classList.toggle('wide');
+c.oncontextmenu = e => { e.preventDefault(); const [x, y] = at(e), hit = platsAt(map, 0).findLastIndex(pl => on([x, y], nearest(pl, x, y))); if (hit >= 0) edit(() => { map.splice(hit, 1); unpick(); }); };
 changed();
 listSlots();
 requestAnimationFrame(frame);
+
+// power tools: act on the selection, or on every piece when nothing is selected
+const box4 = s => [Math.min(...s.map(q => q[0])), Math.min(...s.map(q => q[1])), Math.max(...s.map(q => q[0]+q[2])), Math.max(...s.map(q => q[1]+q[3]))];
+const each = fn => s => { const b = box4(s); s.forEach((q, i) => fn(q, b, i)); };
+const spread = a => s => { const o = [...s].sort((p, q) => p[a]-q[a]), lo = o[0][a], gap = (o.at(-1)[a]-lo)/(o.length-1 || 1); o.forEach((q, i) => q[a] = lo+gap*i); };
+const repeat = (dx, dy) => s => { const b = box4(s); for (let n = 1; n < 4; n++) for (const q of [...s]) add([q[0]+n*dx*(b[2]-b[0]+30), q[1]+n*dy*(b[3]-b[1]+40), ...q.slice(2)]); };
+const TOOLS = {
+  'Align left': each((q, b) => q[0] = b[0]), 'Align right': each((q, b) => q[0] = b[2]-q[2]), 'Align bottom': each((q, b) => q[1] = b[3]-q[3]),
+  'Centre on screen': each((q, b) => { q[0] += W/2-(b[0]+b[2])/2; q[1] += H/2-(b[1]+b[3])/2; }),
+  'Space across': spread(0), 'Space down': spread(1), 'Repeat →': repeat(1, 0), 'Repeat ↓': repeat(0, 1),
+  'Stairs': each((q, b, i) => q[1] = b[1]+i*40), 'Wider': each(q => q[2] += 20), 'Narrower': each(q => q[2] = Math.max(10, q[2]-20)),
+  'Turn ⟲': each(q => q[7] -= 15), 'Turn ⟳': each(q => q[7] += 15), 'Same size': each((q, b, i) => { q[2] = map[sel]?.[2] ?? 120; q[3] = map[sel]?.[3] ?? 18; }),
+  'Flip upside down': each((q, b) => { q[1] = b[1]+b[3]-q[1]-q[3]; q[7] *= -1; }), 'Stop motion': each(q => { q[4] = q[8] = q[9] = 0; }),
+  'Shake up': each(q => { q[0] += Math.round(Math.random()*6-3)*10; q[1] += Math.round(Math.random()*4-2)*10; }),
+};
+const bar = Object.assign(document.createElement('div'), { className: 'row' });
+bar.append(...Object.entries(TOOLS).map(([name, fn]) => Object.assign(document.createElement('button'), { textContent: name, onclick: () => edit(() => { const s = picked().length ? picked() : map; if (s.length) fn(s); }) })));
+$('stamps').after(bar);

@@ -41,7 +41,7 @@ function frame(now) {
   for (const a of run.arrows) line(a.x, a.y, a.x-a.vx*.03, a.y-a.vy*.03);
   if (me.hook) line(me.hook.x, me.hook.y, me.x, me.y);
   if (me.charge) line(me.x, me.y, me.x + Math.cos(me.aim)*44, me.y + Math.sin(me.aim)*44);
-  for (const p of ps) if (p.alive) { drawPebble(g, p.x, p.y, p.color, p.skin); if (p.heavy) { g.beginPath(); g.arc(p.x, p.y, 14, 0, 7); g.lineWidth = 4; g.strokeStyle = '#fff'; g.stroke(); } }
+  for (const p of ps) if (p.alive) { drawPebble(g, p.x, p.y, p.color, p.skin); g.fillStyle = '#ffb21e'; if (p.grip < 1) g.fillRect(p.x-16, p.y+22, 32*p.grip, 4); if (p.heavy) { g.beginPath(); g.arc(p.x, p.y, 14, 0, 7); g.lineWidth = 4; g.strokeStyle = '#fff'; g.stroke(); } }
   if (s.mode === 'grapple' && me.alive) drawRing(g, me.x, me.y, RANGE, me.input & 32, now-run.press, me.hook, false, hookTarget(s.map, me.x, me.y));
   drawBits(g, run.parts, dt);
   g.fillStyle = '#eef3ff'; g.textAlign = 'center'; g.font = '700 20px Nunito, sans-serif';

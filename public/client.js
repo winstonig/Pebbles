@@ -1,6 +1,6 @@
 import { customMap, myMap } from './editor.js';
 import { prefs, bitFor, drawPebble, drawPlats, connect, account, burst, drawBits, drawRing } from './extras.js';
-import { MAPS, levelOf, xpFor, MODES, RANGE, hookTarget } from './sim.js';
+import { MAPS, levelOf, xpFor, MODES, RANGE, hookTarget, P, spawn, step, drive, platsAt } from './sim.js';
 const $ = id => document.getElementById(id), g = $('c').getContext('2d');
 const ws = new WebSocket(location.origin.replace('http', 'ws'));
 const send = m => ws.readyState === 1 && ws.send(JSON.stringify(m));
@@ -76,6 +76,7 @@ $('gear').onclick = () => {
   (away ? $('game') : $('menu')).append(panel); panel.hidden = !away;
 };
 const show = playing => {
+  if (!playing && tape.length > 180) try { localStorage.setItem('tape', JSON.stringify(tape.filter((_, i) => i % 2 === 0))); } catch {}
   $('menu').hidden = playing; $('game').hidden = !playing;
   if (!playing) { music.pause(); state = null; bits = 0; shown.clear(); tab('play'); }
 };
@@ -102,7 +103,7 @@ ws.onmessage = e => {
     if (!m.rooms.length) $('rooms').innerHTML = '<tr><td colspan="6">No public rooms right now. Create one below.</td></tr>';
   }
   if (m.t === 'state' && !$('game').hidden) {
-    state = clip?.length ? clip.shift() : m; got = performance.now(); tape.push(m); if (tape.length > 480) tape.shift(); new Set(m.ev).forEach(beep);
+    state = clip?.length ? clip.shift() : m; got = performance.now(); m.at = got; tape.push(m); if (tape.length > 480) tape.shift(); new Set(m.ev).forEach(beep);
     $('start').hidden = $('bot').hidden = !(m.phase === 'lobby' && m.host === me);
     $('goal').disabled = $('start').hidden; $('team').disabled = m.phase !== 'lobby' || !!m.quick; $('invite').hidden = !!m.quick;
     $('stop').hidden = m.phase === 'lobby' || m.host !== me;
@@ -115,7 +116,7 @@ ws.onmessage = e => {
   }
 };
 const parts = [];
-let pressAt = -1e9, got = 0, tape = [], clip;
+let pressAt = -1e9, got = 0, tape = [], last = [], clip, drawn = [], ball;
 function press(k, down) { if (k === 32 && down && !(bits & 32)) pressAt = performance.now(); const i = down ? bits | k : bits & ~k; if (i !== bits) send({ t: 'input', i: bits = i }); }
 function key(e, down) {
   const k = bitFor(e.code);
@@ -140,12 +141,13 @@ function draw(now) {
   const age = Math.min(.1, (performance.now() - got)/1000);
   if (!state) return;
   g.clearRect(0, 0, 800, 500);
-  drawPlats(g, state.plats);
-  if (state.ball) { g.beginPath(); g.arc(state.ball[0], state.ball[1], 20, 0, 7); g.fillStyle = '#fff'; g.fill(); g.lineWidth = 4; g.strokeStyle = '#ffb21e'; g.stroke(); }
-  for (const [x,y,vx,vy] of state.arrows) { const l = Math.hypot(vx, vy) || 1; g.beginPath(); g.moveTo(x, y); g.lineTo(x - vx/l*18, y - vy/l*18); g.lineWidth = 3; g.strokeStyle = g.fillStyle = state.mode === 'death' ? '#ff6b64' : '#eef3ff'; g.stroke(); g.beginPath(); g.moveTo(x + vx/l*7, y + vy/l*7); g.lineTo(x - vy/l*5, y + vx/l*5); g.lineTo(x + vy/l*5, y - vx/l*5); g.fill(); }
+  drawn = state.plats.map((p, i) => { const q = drawn[i]; return q && Math.abs(q[0]-p[0]) + Math.abs(q[1]-p[1]) + Math.abs(q[5]-p[5]) < 60 ? p.map((v, j) => j < 2 || j === 5 ? q[j] + (v-q[j])*ease : v) : p; });
+  drawPlats(g, drawn);
+  if (state.ball) { const [bx, by] = state.ball; ball = ball && Math.hypot(ball[0]-bx, ball[1]-by) < 80 ? [ball[0] + (bx-ball[0])*ease, ball[1] + (by-ball[1])*ease] : state.ball; g.beginPath(); g.arc(ball[0], ball[1], 20, 0, 7); g.fillStyle = '#fff'; g.fill(); g.lineWidth = 4; g.strokeStyle = '#ffb21e'; g.stroke(); }
+  for (let [x,y,vx,vy] of state.arrows) { x += vx*age*.8; y += vy*age*.8; const l = Math.hypot(vx, vy) || 1; g.beginPath(); g.moveTo(x, y); g.lineTo(x - vx/l*18, y - vy/l*18); g.lineWidth = 3; g.strokeStyle = g.fillStyle = state.mode === 'death' ? '#ff6b64' : '#eef3ff'; g.stroke(); g.beginPath(); g.moveTo(x + vx/l*7, y + vy/l*7); g.lineTo(x - vy/l*5, y + vx/l*5); g.lineTo(x + vy/l*5, y - vx/l*5); g.fill(); }
   g.textAlign = 'center'; g.font = '14px Nunito, sans-serif';
-  for (const [id, name, color, x, y, alive, heavy, grit, , team, verified, , bow, hook, , vx, vy] of state.ps) {
-    if (!alive) { const last = shown.get(id); if (last && state.phase !== 'lobby') burst(parts, last.x, last.y, TEAM[team-1] || color); shown.delete(id); continue; }
+  for (const [id, name, color, x, y, alive, heavy, grit, , team, verified, , bow, hook, , vx, vy, grip] of state.ps) {
+    if (!alive) { const last = shown.get(id); if (last && state.phase !== 'lobby') { burst(parts, last.x, last.y, TEAM[team-1] || color); $('c').animate([{ transform: 'translate(7px,3px)' }, { transform: 'translate(-5px,-2px)' }, { transform: 'none' }], 220); } shown.delete(id); continue; }
     const s = shown.get(id) || { x, y };
     // aim where the ball is now, not where the last message left it
     const tx = x + vx*age*.8, ty = y + vy*age*.8, far = Math.hypot(tx-s.x, ty-s.y) > 80;
@@ -161,12 +163,13 @@ function draw(now) {
       g.beginPath(); g.arc(bx, s.y - 31, 7, 0, 7); g.fillStyle = '#1d9bf0'; g.fill(); g.fillStyle = '#fff'; g.fillText('✓', bx, s.y - 26);
     }
     if (grit < 1) box(g, s.x - 16, s.y + 22, Math.max(1, 32*grit), 4, '#eef3ff');
+    if (grip < 1 || state.mode === 'grapple') box(g, s.x - 16, s.y + 28, Math.max(1, 32*grip), 4, '#ffb21e');
   }
   drawBits(g, parts, dt);
   const mine = state.ps.find(p => p[0] === me), at = shown.get(me);
   if (state.mode === 'grapple' && mine?.[5] && at) { // your grapple ring: solid when something is in reach
     const lock = mine[14], aim = !lock && hookTarget(state.plats, at.x, at.y);
-    drawRing(g, at.x, at.y, RANGE, bits & 32, now - pressAt, mine[13], lock, aim);
+    drawRing(g, at.x, at.y, RANGE, bits & 32, now - pressAt, mine[13], lock || mine[17] <= 0, aim);
     if (aim && !mine[13]) { g.beginPath(); g.arc(aim[1], aim[2], 5, 0, 7); g.fillStyle = '#ffb21e'; g.fill(); }
     if (lock) { g.textAlign = 'center'; g.fillStyle = '#ff6b64'; g.fillText(`Grapple locked ${lock}s`, at.x, at.y + 40); }
   }
@@ -189,3 +192,42 @@ function draw(now) {
 }
 requestAnimationFrame(draw);
 
+
+// behind the menu: your last match on a loop, or a demo brawl before you've played
+const bg = $('bg').getContext('2d'), sparks = [];
+let demo, frameNo = 0, prev = 0, round = 0;
+function backdrop(now) {
+  requestAnimationFrame(backdrop);
+  const dt = Math.min(.033, Math.max(0, now-prev)/1000); prev = now;
+  $('bg').hidden = $('menu').hidden;
+  if ($('menu').hidden) return;
+  bg.clearRect(0, 0, 800, 500);
+  if (tape.length > 180) last = tape;
+  else if (!last.length) try { last = JSON.parse(localStorage.getItem('tape')) || []; } catch {}
+  if (last.length > 90) {
+    const n = last.length, hz = 1000*(n-1)/(last[n-1].at - last[0].at) || 30;
+    frameNo = (frameNo + dt*hz) % (n-1);
+    const i = Math.floor(frameNo), k = frameNo - i, m = last[i], next = new Map(last[i+1].ps.map(p => [p[0], p]));
+    drawPlats(bg, m.plats); bg.lineWidth = 3; bg.strokeStyle = bg.fillStyle = '#eef3ff';
+    bg.font = '14px Nunito, sans-serif'; bg.textAlign = 'center';
+    for (const [x, y, vx, vy] of m.arrows) { bg.beginPath(); bg.moveTo(x, y); bg.lineTo(x-vx*.03, y-vy*.03); bg.stroke(); }
+    for (const p of m.ps) if (p[5]) {
+      const q = next.get(p[0]) || p, far = Math.hypot(q[3]-p[3], q[4]-p[4]) > 80, x = far ? p[3] : p[3]+(q[3]-p[3])*k, y = far ? p[4] : p[4]+(q[4]-p[4])*k;
+      if (p[13]) { bg.beginPath(); bg.moveTo(p[13][0], p[13][1]); bg.lineTo(x, y); bg.stroke(); }
+      drawPebble(bg, x, y, TEAM[p[9]-1] || p[2], skins.get(p[0])); bg.fillStyle = '#eef3ff'; bg.fillText(p[1], x, y-26);
+    }
+    bg.fillText('Replay', 400, 24);
+    return;
+  }
+  if (!demo || demo.t > 25 || demo.ps.filter(p => p.alive).length < 2) {
+    const map = MAPS.classic[round++ % MAPS.classic.length], ps = TEAM.map(color => ({ color }));
+    spawn(ps, map); demo = { map, ps, t: 0 };
+  }
+  const { map, ps } = demo;
+  ps.forEach(p => drive(p, ps, map));
+  demo.t += dt*P.pace; step(ps, map, demo.t, dt*P.pace, []);
+  drawPlats(bg, platsAt(map, demo.t));
+  for (const p of ps) if (p.alive) drawPebble(bg, p.x, p.y, p.color); else if (!p.gone) { p.gone = true; burst(sparks, p.x, p.y, p.color); }
+  drawBits(bg, sparks, dt);
+}
+requestAnimationFrame(backdrop);

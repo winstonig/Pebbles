@@ -15,7 +15,7 @@ const server = http.createServer(async (req, res) => {
   res.end(await readFile(new URL('public/' + file, import.meta.url)));
 });
 const wss = new WebSocketServer({ server, maxPayload: 4096 });
-const clean = m => Array.isArray(m) && m.length <= 60 && m.every(q => Array.isArray(q) && (q.length === 7 || q.length === 8) && q.every(Number.isFinite) && q[2] >= 10 && q[3] >= 10 && q[5] > 0) && m.some(spawnable) ? m : null;
+const clean = m => Array.isArray(m) && m.length <= 60 && m.every(q => Array.isArray(q) && q.length >= 7 && q.length <= 10 && q.every(Number.isFinite) && q[2] >= 10 && q[3] >= 10 && q[5] > 0) && m.some(spawnable) ? m : null;
 const rooms = new Map();
 const cleanSkin = s => Array.isArray(s) ? s.filter(l => Array.isArray(l) && (l.length === 5 || (l.length === 6 && Number.isFinite(l[5]) && Math.abs(l[5]) <= 180)) && [0,1,2,3,4,5].includes(l[0]) && l.slice(1,4).every(n => Number.isFinite(n) && Math.abs(n) <= 32) && /^#[0-9a-f]{6}$/i.test(l[4])).slice(0, 16) : [];
 let nextId = 1;
@@ -216,7 +216,7 @@ setInterval(() => {
       if (ticks % 2) continue;
       const msg = { t: 'state', pick: r.pick, ball: r.ball && [r.ball.x|0, r.ball.y|0], mode: r.mode, arrows: r.arrows.map(a => [a.x|0, a.y|0, a.vx|0, a.vy|0]), code: r.code, phase: r.phase, host: host(r)?.id, quick: r.quick, no: r.no, goal: r.goal, msg: r.msg, won: r.phase === 'over' && r.won, count: r.t < 0 ? Math.ceil(-r.t*2) : 0, ev: r.ev.splice(0),
         plats: platsAt(r.map, r.t),
-        ps: list(r).map(p => [p.id, p.name, p.color, p.x, p.y, p.alive, p.heavy, p.grit, p.score, p.team, isVerified(p.acc), p.bot ? 0 : levelOf(p.xp), r.mode === 'vtol' ? [(p.ang || 0) - Math.PI/2, .4] : p.charge ? [p.aim, p.charge] : 0, p.hook ? [p.hook.x, p.hook.y] : 0, p.slam ? Math.ceil(p.cool/P.pace) : 0, p.vx|0, p.vy|0]) };
+        ps: list(r).map(p => [p.id, p.name, p.color, p.x, p.y, p.alive, p.heavy, p.grit, p.score, p.team, isVerified(p.acc), p.bot ? 0 : levelOf(p.xp), r.mode === 'vtol' ? [(p.ang || 0) - Math.PI/2, .4] : p.charge ? [p.aim, p.charge] : 0, p.hook ? [p.hook.x, p.hook.y] : 0, p.slam ? Math.ceil(p.cool/P.pace) : 0, p.vx|0, p.vy|0, p.grip]) };
       const data = JSON.stringify(msg);
       // a slow connection skips frames instead of falling further behind
       for (const ws of r.players.keys()) if (ws.readyState === 1 && ws.bufferedAmount < 32768) ws.send(data);

@@ -39,14 +39,14 @@ export const QUICK = Array.from({ length: 100 }, (_, i) => {
     () => [...pair(r(40, 90), low, r(180, 220)), mid(low - r(55, 70), r(200, 280)), ...pair(r(130, 220), top, r(90, 130))],
   ][i % 5]();
 });
-export const platsAt = (map, t) => map.map(([x,y,w,h,s=0,T=1,kill=0,a=0]) => [x + s*Math.sin(t*2*Math.PI/T), y, w, h, kill, a]);
+export const platsAt = (map, t) => map.map(([x,y,w,h,s=0,T=1,kill=0,a=0,v=0,r=0]) => { const m = Math.sin(t*2*Math.PI/T); return [x + s*m, y + v*m, w, h, kill, a + r*t]; });
 
 export function spawn(players, map) {
   const still = map.filter(spawnable), roomy = still.filter(q => q[2] >= 60), spots = roomy.length ? roomy : still, per = Math.ceil(players.length / spots.length);
   players.forEach((p, k) => {
     const q = spots[k % spots.length];
     Object.assign(p, { x: q[0] + q[2]*(Math.floor(k/spots.length)+.5)/per, y: q[1]-R-2, vx: 0, vy: 0,
-      alive: true, grit: 1, spent: false, heavy: false, ground: false, air: 1, input: 0, charge: 0, hook: null, cool: 0, ang: 0 });
+      alive: true, grit: 1, spent: false, heavy: false, ground: false, air: 1, input: 0, charge: 0, hook: null, cool: 0, ang: 0, grip: 1, tired: false });
   });
 }
 
@@ -63,10 +63,10 @@ export function step(players, map, t, dt, ev) {
     p.vx *= 1 - (p.hook && !p.ground ? 0 : p.ground && !dir && !p.ice ? P.friction : P.drag)*dt;
     p.air = p.ground ? 0 : p.air + dt;
     if (up && p.air <= P.coyote) { p.vy = -P.jump * (p.heavy ? P.heavyJump : 1); p.air = 1; ev.push('jump'); }
-    p.vy = Math.min(P.maxFall, p.vy + (P.gravity + (down && !p.hook ? P.dive : 0))*dt);
-    p.x += p.vx*dt; p.y += p.vy*dt; p.ground = false; p.ice = false;
+    const vy0 = p.vy; p.vy = Math.min(P.maxFall, p.vy + (P.gravity + (down && !p.hook ? P.dive : 0))*dt);
+    p.x += p.vx*dt; p.y += (vy0+p.vy)/2*dt; p.ground = false; p.ice = false;
     now.forEach((pl, n) => {
-      const [x,,,,kill] = pl, [qx, qy, depth, ux, uy] = nearest(pl, p.x, p.y);
+      const [x,yy,,,kill] = pl, [qx, qy, depth, ux, uy] = nearest(pl, p.x, p.y);
       const dx = p.x-qx, dy = p.y-qy, d = Math.hypot(dx, dy);
       if (!p.alive || d >= R) return;
       if (kill === 1) { p.alive = false; ev.push('out'); return; }
@@ -79,7 +79,7 @@ export function step(players, map, t, dt, ev) {
         p.vx += (out-vn)*nx; p.vy += (out-vn)*ny;
         if (kill === 2) ev.push('jump');
       }
-      if (ny < -.6 && kill !== 2) { p.ground = true; p.ice = kill === 3; p.x += x - before[n][0]; }
+      if (ny < -.6 && kill !== 2) { p.ground = true; p.ice = kill === 3; p.x += x - before[n][0]; p.y += Math.max(0, yy - before[n][1]); }
     });
   }
   const left = live.filter(p => p.alive);
@@ -96,6 +96,7 @@ export function step(players, map, t, dt, ev) {
     let J = -(rel < -40 ? 1+P.bounce : 1)*rel;
     if (rel < -40 && Math.abs(ny) < .7) J = Math.max(J, P.kick-rel);
     J /= ip+iq;
+    J *= 1 + Math.min(.45, .5*rel*rel/(700*700)); // harder hits carry kinetic energy (speed squared) // fast hits carry more energy
     p.vx -= J*ip*nx; p.vy -= J*ip*ny; q.vx += J*iq*nx; q.vy += J*iq*ny;
     if (rel < -90) ev.push('hit');
   }
@@ -129,8 +130,8 @@ export function abilities(players, arrows, map, mode, t, dt, ev) {
       if (p.input & 4) { p.vx += Math.sin(p.ang)*1500*dt; p.vy = Math.max(-450, p.vy - Math.cos(p.ang)*1500*dt); }
     }
     if (mode !== 'grapple') continue;
-    if (!held) p.hook = null;
-    else if (!p.hook && !p.cool) {
+    if (!held) { if (p.hook && !p.ground) { p.vx *= 1.16; p.vy *= 1.16; } p.hook = null; p.tired = false; }
+    else if (!p.hook && !p.cool && !p.tired) {
       const found = hookTarget(plats, p.x, p.y);
       if (found) { const [n, hx, hy, len] = found; p.hook = { n, ox: hx - plats[n][0], oy: hy - plats[n][1], len }; }
     }
@@ -138,23 +139,30 @@ export function abilities(players, arrows, map, mode, t, dt, ev) {
     const near = live.filter(o => o !== p && (!p.team || o.team !== p.team) && Math.hypot(o.x-p.x, o.y-p.y) < 2*R+2), slam = near.some(o => o.heavy);
     // a touch cuts you loose; a heavy one (even just after) locks the grapple for 6 seconds
     if (near.length && (p.hook || (slam && held && p.cool && !p.slam))) { p.slam = slam; p.hook = null; p.cool = slam ? 6*P.pace : .8; }
+    // the grapple has its own meter, with the same timing as heavy
+    p.grip = Math.max(0, Math.min(1, (p.grip ?? 1) + (p.hook ? -P.drain : P.refill)*dt));
+    if (p.hook && !p.grip) { p.hook = null; p.tired = true; }
     const k = p.hook;
     if (!k) continue;
     const ox = k.x, oy = k.y;
     k.x = plats[k.n][0] + k.ox; k.y = plats[k.n][1] + k.oy;
     const ax = ox === undefined ? 0 : (k.x-ox)/dt, ay = oy === undefined ? 0 : (k.y-oy)/dt;
-    k.len = Math.max(24, Math.min(RANGE, k.len + (!!(p.input & 16) - !!(p.input & 4))*90*dt));
+    const L = k.len;
+    k.len = Math.max(24, Math.min(RANGE, k.len + (!!(p.input & 16) - !!(p.input & 4))*130*dt));
     const dx = p.x-k.x, dy = p.y-k.y, d = Math.hypot(dx, dy) || 1, nx = dx/d, ny = dy/d;
+    // reeling in keeps angular momentum, so a shorter rope swings faster
+    if (k.len < L && !p.ground) { const w = ((p.vy-ay)*nx - (p.vx-ax)*ny)*(L/k.len - 1); p.vx -= ny*w; p.vy += nx*w; }
     // firm rope: only the outward speed is removed, so swings keep their momentum without bouncing
     if (d > k.len) {
       const fix = Math.min(d-k.len, 240*dt), out = (p.vx-ax)*nx + (p.vy-ay)*ny;
       p.x -= nx*fix; p.y -= ny*fix;
-      if (out > 0) { p.vx -= out*nx; p.vy -= out*ny; }
+      if (out > 0) { const s0 = Math.hypot(p.vx, p.vy); p.vx -= out*nx; p.vy -= out*ny;
+        const keep = Math.min(1.06, s0/(Math.hypot(p.vx, p.vy) || 1)); p.vx *= keep; p.vy *= keep; } // rope turns speed, keeps energy
     }
     const dir = !!(p.input & 2) - !!(p.input & 1);
-    if (!p.ground && ny > 0) { p.vx += dir*ny*480*dt; p.vy -= dir*nx*480*dt; }
+    if (!p.ground && ny > 0) { p.vx += dir*ny*780*dt; p.vy -= dir*nx*780*dt; }
     const speed = Math.hypot(p.vx, p.vy);
-    if (speed > 640) { p.vx *= 640/speed; p.vy *= 640/speed; }
+    if (speed > 880) { p.vx *= 880/speed; p.vy *= 880/speed; }
   }
   for (let i = arrows.length-1; i >= 0; i--) {
     const a = arrows[i];
@@ -202,7 +210,7 @@ export const MAPS = {
 };
 
 export const RANGE = 70;
-export const spawnable = q => !q[4] && q[6] !== 1 && q[6] !== 2 && !q[7];
+export const spawnable = q => !q[4] && !q[8] && !q[9] && q[6] !== 1 && q[6] !== 2 && !q[7];
 // closest point on a (possibly tilted) piece, plus how deep and which way out if the point is inside
 export function nearest([x,y,w,h,,a=0], px, py) {
   const r = a*Math.PI/180, c = Math.cos(r), s = Math.sin(r), cx = x+w/2, cy = y+h/2;
@@ -251,4 +259,13 @@ export function football(b, players, map, dt, ev) {
   if (b.y > 540) Object.assign(b, { x: 400, y: 200, vx: 0, vy: 0 });
   if (b.y < 20) { b.y = 20; b.vy = Math.abs(b.vy); }
   return 0;
+}
+// simple brawler for the menu backdrop and the editor's sparring ball
+export function drive(p, ps, map) {
+  const foe = ps.filter(o => o !== p && o.alive).sort((a, b) => Math.abs(a.x-p.x) - Math.abs(b.x-p.x))[0];
+  if (!foe || !p.alive) return;
+  const floor = x => map.some(([px, py, w]) => x > px && x < px+w && py > p.y);
+  let d = foe.x < p.x ? -1 : 1;
+  if (!floor(p.x + d*45)) d = floor(p.x) ? 0 : p.x < W/2 ? 1 : -1;
+  p.input = (d < 0 ? 1 : d > 0 ? 2 : 0) | (foe.y < p.y-30 || !floor(p.x) ? 4 : 0) | (Math.abs(foe.x-p.x) < 50 ? 8 : 0);
 }
